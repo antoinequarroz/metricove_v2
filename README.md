@@ -19,6 +19,7 @@ Copier `.env.example` en `.env.local` et remplir :
 | --- | --- |
 | `APP_PASSWORD` | Mot de passe de l'app. **Obligatoire en ligne**, sinon tout le monde y a accès. Il se change ensuite dans **Réglages** : le nouveau est gardé (haché) dans `data/auth.json` et passe devant `APP_PASSWORD`. Mot de passe oublié : supprime ce fichier, `APP_PASSWORD` revient. |
 | `API_TOKEN` | Jeton pour Hermes et Claude Code (`Authorization: Bearer …` sur `/api`). |
+| `COMPTE_URL`, `COMPTE_CLIENT_SECRET` | Facultatif. Ajoute « Continuer avec mon Compte Postmelo » : on entre avec son [Compte Postmelo](https://github.com/antoinequarroz/postmelo-compte), le même pour tous les outils, et c'est lui qui décide qui a accès. `COMPTE_URL` est l'adresse du service (`https://compte.postmelo.ch`), le secret est le même que `METRICOVE_CLIENT_SECRET` côté compte, 32 caractères au moins. L'adresse de retour se déduit de `PUBLIC_URL`. Le mot de passe continue de marcher en secours. |
 | `PUBLISHER` | `demo` (rien n'est envoyé) ou `postiz`. |
 | `POSTIZ_URL` | API publique de Postiz, par ex. `https://postiz.antoinequarroz.ch/api/public/v1`. |
 | `POSTIZ_API_KEY` | Clé API de Postiz (Réglages → API). |
@@ -53,6 +54,19 @@ Pour YouTube, choisir « Vidéo » ou « Short » dans l'éditeur. Un Short est 
 | POST | `/api/media` | Envoyer une vidéo (multipart `file`, plus `post` en JSON en option) |
 | DELETE | `/api/media/:id` | Supprimer une vidéo inutilisée |
 | POST | `/api/hermes/caption` | Demander une légende à Hermes |
+
+## Claude (serveur MCP, lecture seule)
+
+Metricove a son propre serveur MCP à l'adresse `https://<ton domaine>/mcp` (Streamable HTTP, sans état). Claude peut y lire le calendrier, les comptes, les projets, les posts, la médiathèque et les statistiques. Il ne peut rien modifier ni publier.
+
+- **Claude (claude.ai, appli bureau et mobile)** : Réglages › Connecteurs › Ajouter un connecteur personnalisé, adresse `https://<ton domaine>/mcp`. Claude ouvre Metricove, tu te connectes (Compte Postmelo ou mot de passe), tu cliques sur « Autoriser » : la clé est créée et transmise toute seule (OAuth 2.1 avec PKCE et inscription dynamique).
+- **Claude Code** : `claude mcp add --transport http metricove https://<ton domaine>/mcp` (même autorisation dans le navigateur), ou avec `--header "Authorization: Bearer $API_TOKEN"`.
+
+`PUBLIC_URL` doit être l'adresse publique exacte de Metricove : c'est elle que Claude reçoit pour se connecter.
+
+Outils : `list_accounts`, `list_projects`, `get_calendar` (jour par jour, fuseau `APP_TIMEZONE`, `Europe/Zurich` par défaut), `list_posts` (filtres dates, statut, compte, projet, texte), `get_post`, `list_media`, `get_stats`.
+
+Les connecteurs autorisés se listent avec `GET /api/mcp/keys` et se coupent avec `DELETE /api/mcp/keys` (tous) ou `DELETE /api/mcp/keys?id=…` (un seul).
 
 ## Où en est le projet
 
