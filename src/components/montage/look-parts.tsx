@@ -199,6 +199,7 @@ export function LookControls({ look, onChange, suggestedHandle }: { look: Look; 
       <div className="flex flex-wrap gap-x-5 gap-y-2 pt-1">
         <Toggle label="Grain" checked={look.grain} onChange={(grain) => onChange({ grain })} />
         <Toggle label="Quadrillage" checked={!!look.grid} onChange={(grid) => onChange({ grid })} />
+        <Toggle label="Halo et fin de titre en couleur" checked={!!look.halo} onChange={(halo) => onChange({ halo })} />
         <Toggle label="Numéros de page" checked={look.numbers} onChange={(numbers) => onChange({ numbers })} />
         {look.numbers && <Toggle label="En étiquette" checked={!!look.pill} onChange={(pill) => onChange({ pill })} />}
       </div>

@@ -93,6 +93,26 @@ const isDark = (hex: string) => {
   return 0.299 * r + 0.587 * g + 0.114 * b < 165;
 };
 
+/** The accent as a text color: lighter on a dark background, so that a deep accent stays readable there. */
+const accentText = (accent: string, onDark: boolean) => (onDark ? [mix(accent, [255, 255, 255], 0.38), mix(accent, [255, 255, 255], 0.62)] : [accent, mix(accent, [255, 255, 255], 0.12)]);
+
+/**
+ * The word where the end of a title starts: its last line if it was written on several, else its last sentence,
+ * else the last line as it is drawn. Infinity when there is nothing before it (or after).
+ */
+function titleTail(title: string, lines: string[]): number {
+  const count = (text: string) => text.split(/\s+/).filter(Boolean).length;
+  const written = title.split("\n").filter((l) => l.trim());
+  const all = title.split(/\s+/).filter(Boolean);
+  const drawn = lines.reduce((sum, l) => sum + count(l), 0);
+  // A word cut in two, or a title cut short, no longer counts the same: the last line drawn is the only safe answer.
+  const same = drawn === all.length && !lines.at(-1)?.endsWith("…");
+  const sentence = all.slice(0, -1).findLastIndex((w) => /[.?!…:]$/.test(w));
+  if (same && written.length > 1) return all.length - count(written.at(-1)!);
+  if (same && sentence >= 0 && all.slice(sentence + 1).some((w) => /[\p{L}\p{N}]/u.test(w))) return sentence + 1;
+  return lines.length > 1 ? drawn - count(lines.at(-1)!) : Infinity;
+}
+
 type Palette = { ink: string; sub: string; mark: string };
 
 /** The field of a slide in the "custom" theme: the fields of the brand, taken in turn. */
@@ -362,6 +382,20 @@ export function drawSlide(ctx: CanvasRenderingContext2D, deck: Deck, index: numb
       ctx.fillRect(0, 0, W, H);
     }
   }
+  if (deck.halo && !photo) {
+    const [r, g, b] = rgb(deck.accent);
+    const dark = isDark(field?.bg ?? (deck.theme === "paper" ? "#f4f1ea" : "#151514"));
+    for (const [x, y, size, strength] of [
+      [W * 0.95, H, 0.95, dark ? 0.24 : 0.16],
+      [W * 0.05, 0, 0.7, dark ? 0.1 : 0.06],
+    ]) {
+      const glow = ctx.createRadialGradient(x, y, 0, x, y, W * size);
+      glow.addColorStop(0, `rgba(${r},${g},${b},${strength})`);
+      glow.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
   if (deck.grid && !photo) {
     // Fine squared lines in the color of the text, eight squares across.
     const step = W / 8;
@@ -490,8 +524,31 @@ export function drawSlide(ctx: CanvasRenderingContext2D, deck: Deck, index: numb
       y += mark;
       titleStyle(t0.size);
       ctx.fillStyle = pal.ink;
+      // With the halo, the end of the title takes the accent color (not on a background already in that color).
+      const tail = deck.halo && !photo && pal.mark.toLowerCase() === deck.accent.toLowerCase() ? titleTail(title, t0.lines) : Infinity;
+      const [from, to] = accentText(deck.accent, isDark(field?.bg ?? (deck.theme === "paper" ? "#f4f1ea" : "#151514")));
+      let n = 0;
       for (const line of t0.lines) {
-        ctx.fillText(line, x, y + t0.size * 0.86);
+        const words = line.split(/\s+/).filter(Boolean);
+        const base = y + t0.size * 0.86;
+        const keep = Math.max(0, Math.min(words.length, tail - n));
+        n += words.length;
+        if (keep === words.length) ctx.fillText(line, x, base);
+        else {
+          const width = ctx.measureText(line).width;
+          const left = center ? x - width / 2 : x;
+          const head = keep ? `${words.slice(0, keep).join(" ")} ` : "";
+          const start = left + ctx.measureText(head).width;
+          const g = ctx.createLinearGradient(start, 0, left + width, 0);
+          g.addColorStop(0, from);
+          g.addColorStop(1, to);
+          ctx.textAlign = "left";
+          if (head) ctx.fillText(head, left, base);
+          ctx.fillStyle = g;
+          ctx.fillText(words.slice(keep).join(" "), start, base);
+          ctx.fillStyle = pal.ink;
+          ctx.textAlign = center ? "center" : "left";
+        }
         y += t0.lineHeight;
       }
       y += gap;

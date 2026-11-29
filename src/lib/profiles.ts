@@ -20,6 +20,8 @@ export type Look = {
   grid: boolean;
   /** Page numbers in a small colored label. */
   pill: boolean;
+  /** A glow of the accent in two corners, and the end of the titles in the accent color. */
+  halo?: boolean;
   align: "left" | "center";
   valign: "top" | "middle" | "bottom";
   grain: boolean;
@@ -104,27 +106,11 @@ export const PRESETS: { id: PresetId; label: string; hint: string; look: Look; t
   {
     id: "antoine",
     label: "AntoineQuarroz",
-    hint: "Nuit et gris clair, violet, Space Grotesk",
-    // As on antoinequarroz.ch and his Instagram: night and light grey fields, violet marks, grain.
-    look: {
-      theme: "custom",
-      accent: "#8b5cf6",
-      font: "space",
-      fields: [
-        { bg: "#0b0a14", ink: "#f3f4f6" },
-        { bg: "#f4f4f7", ink: "#111827" },
-      ],
-      grid: false,
-      pill: true,
-      align: "left",
-      valign: "middle",
-      grain: true,
-      numbers: true,
-      handle: "",
-    },
-    tone: `Antoine Quarroz, développeur web et mobile freelance en Valais : sites, apps, CMS, IA et automatisation.
-Première personne, vouvoiement du lecteur, phrases simples, concrètes et chaleureuses. Partir d'un problème réel ou d'une décision, expliquer l'idée et le résultat, finir par une question quand ça s'y prête.
-Jamais d'expérience, de client, de chiffre ou de gain inventé. Ni ton d'agence, ni jargon, ni superlatifs, ni rafale de hashtags.`,
+    hint: "Sombre, orange, texte net",
+    look: { theme: "night", accent: "#ff5a1f", font: "sans", fields: [], grid: false, pill: false, align: "left", valign: "middle", grain: true, numbers: true, handle: "" },
+    tone: `Antoine parle de développement et d'IA (outils, automatisation, retours d'expérience).
+Ton direct, concret, à la première personne, sans jargon inutile.
+Sur LinkedIn : une accroche forte en première ligne, des paragraphes courts, une question ou un appel à l'action à la fin.`,
   },
   {
     id: "livrematch",
@@ -178,11 +164,11 @@ export const starterProfile = (preset: PresetId, handle = ""): StyleProfile => {
   return { preset: p.id, look: { ...p.look, handle }, tone: p.tone, skill: "", refs: emptyRefs(), saved: false };
 };
 
-const LOOK_KEYS = ["theme", "accent", "font", "grid", "pill", "align", "valign", "grain", "numbers", "handle", "logo"] as const;
+const LOOK_KEYS = ["theme", "accent", "font", "grid", "pill", "halo", "align", "valign", "grain", "numbers", "handle", "logo"] as const;
 
 /** Only the look, from an object that holds more (a deck). */
 export function lookOf(from: Look): Look {
-  return { theme: from.theme, accent: from.accent, font: from.font, fields: from.fields ?? [], grid: !!from.grid, pill: !!from.pill, align: from.align, valign: from.valign, grain: from.grain, numbers: from.numbers, handle: from.handle, ...(from.logo ? { logo: from.logo } : {}) };
+  return { theme: from.theme, accent: from.accent, font: from.font, fields: from.fields ?? [], grid: !!from.grid, pill: !!from.pill, halo: from.halo || undefined, align: from.align, valign: from.valign, grain: from.grain, numbers: from.numbers, handle: from.handle, ...(from.logo ? { logo: from.logo } : {}) };
 }
 
 const fieldsKey = (l: Look) => (l.fields ?? []).map((f) => `${f.bg}/${f.ink}`.toLowerCase()).join(" ");
@@ -217,6 +203,7 @@ export function cleanLook(raw: unknown, base: Look): Look | string {
     fields: theme === "custom" && !fields.length ? [DEFAULT_FIELD] : fields,
     grid: typeof r.grid === "boolean" ? r.grid : !!base.grid,
     pill: typeof r.pill === "boolean" ? r.pill : !!base.pill,
+    ...((typeof r.halo === "boolean" ? r.halo : base.halo) ? { halo: true } : {}),
     align: pick(r.align, ["left", "center"] as const, base.align),
     valign: pick(r.valign, ["top", "middle", "bottom"] as const, base.valign),
     grain: typeof r.grain === "boolean" ? r.grain : base.grain,

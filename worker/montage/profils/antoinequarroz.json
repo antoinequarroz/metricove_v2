@@ -2,36 +2,33 @@
   "project": "antoine ?quarroz",
   "look": {
     "theme": "custom",
-    "accent": "#8b5cf6",
+    "accent": "#7c3aed",
     "font": "space",
     "fields": [
       {
-        "bg": "#0b0a14",
-        "ink": "#f3f4f6"
-      },
-      {
-        "bg": "#f4f4f7",
-        "ink": "#111827"
+        "bg": "#080810",
+        "ink": "#f7f7fc"
       }
     ],
     "grid": false,
-    "pill": true,
+    "pill": false,
+    "halo": true,
     "align": "left",
     "valign": "middle",
     "grain": true,
     "numbers": true
   },
-  "tone": "Antoine Quarroz (antoinequarroz.ch), médiamaticien et développeur web et mobile freelance en Valais : sites, apps, outils sur mesure, vidéos et motion design faits avec l'IA et ses propres outils.\nJe parle à la première personne et je vouvoie le lecteur (« vous », « votre projet »). Ton chaleureux, simple, concret, une touche d'autodérision. Montrer un vrai projet ou un vrai outil, expliquer ce qu'il apporte, remercier le client quand il y en a un.\nLégende Instagram/Facebook : accroche en question ou en flèche (« Une idée → un projet qui prend vie 💡 »), 2 à 4 courts paragraphes, liste de questions courtes si utile, puis « 💬 … Envoyez-moi un message, on en parle », « lien en bio 🔗 », une question finale qui appelle un commentaire (👇), et 5 hashtags (#Valais toujours). Un emoji par paragraphe environ.\nLinkedIn : accroche claire, paragraphes courts, question ciblée, moins d'emojis. X : une idée, 280 caractères au plus.\nJamais de client, chiffre, résultat ou fonctionnalité inventés. Ni ton d'agence, ni superlatifs, ni « Découvrez ». Tout texte reste un brouillon à valider par Antoine.",
+  "tone": "Antoine Quarroz (antoinequarroz.ch), médiamaticien et développeur web et mobile freelance en Valais : sites, apps, outils sur mesure, vidéos et motion design faits avec l'IA et ses propres outils.\nJe parle à la première personne et je vouvoie le lecteur (« vous », « votre projet »). Ton chaleureux, simple, concret, parfois une touche d'autodérision. Montrer un vrai projet ou un vrai outil, expliquer ce qu'il apporte, remercier le client quand il y en a un.\nLégende Instagram/Facebook : accroche en question ou en flèche (« Une idée → un projet qui prend vie 💡 »), 2 à 4 courts paragraphes, liste de questions courtes si utile, puis « 💬 … Envoyez-moi un message, on en parle », « lien en bio 🔗 », une question finale qui appelle un commentaire (👇), et 5 hashtags dont #Valais. Un emoji par paragraphe environ.\nLinkedIn : accroche claire, paragraphes courts, question ciblée, peu d'emojis, pas de série de hashtags. X : une idée, 280 caractères au plus.\nJamais de client, chiffre, résultat ou fonctionnalité inventés. Ni ton d'agence, ni jargon, ni superlatifs, ni promesse de résultat. Tout texte reste un brouillon à valider par Antoine.",
   "skill": "skills/antoinequarroz-voix",
   "publishedExamples": 5,
   "ideas": [
     "Réalisations · épisode 02 : présentation d'un autre projet client",
-    "Comment je publie sur tous mes réseaux depuis un seul calendrier",
-    "Je monte mes vidéos avec Claude Code : ce que ça change vraiment",
-    "Site vitrine, app ou CMS : comment je choisis avec un client",
-    "Un outil que j'ai construit pour gagner du temps sur mon admin freelance",
-    "Les coulisses d'un projet : du devis à la mise en ligne",
-    "Ce que l'IA fait bien dans mon travail, et ce qu'elle fait mal"
+    "Répèt : l'app pour sociétés musicales que je développe",
+    "Hermes Cockpit : mon logiciel macOS",
+    "Automatisation : d'un formulaire au CRM, au devis puis à l'e-mail",
+    "Mon CMS : contenus, clients et factures au même endroit",
+    "Site, app ou outil sur mesure : par où commencer quand l'idée est encore floue",
+    "Travailler de n'importe où, basé en Valais"
   ],
   "logoFile": "~/Lab/projets/AntoineQuarrozInde/public/favicon.svg",
   "skillDirs": [
