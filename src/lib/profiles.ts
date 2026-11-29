@@ -12,14 +12,16 @@ export type Look = {
   theme: LookTheme;
   /** Accent color, "#rrggbb". */
   accent: string;
-  /** "grotesque": Bricolage Grotesque titles with Manrope texts. */
-  font: "serif" | "sans" | "grotesque";
+  /** "grotesque": Bricolage Grotesque titles with Manrope texts. "space": Space Grotesk titles with Inter texts. */
+  font: "serif" | "sans" | "grotesque" | "space";
   /** Theme "custom": the fields of the brand (1 to 3). The visuals take them in turn. */
   fields: LookField[];
   /** Fine squared lines over a plain background. */
   grid: boolean;
   /** Page numbers in a small colored label. */
   pill: boolean;
+  /** A glow of the accent in two corners, and the end of the titles in the accent color. */
+  halo?: boolean;
   align: "left" | "center";
   valign: "top" | "middle" | "bottom";
   grain: boolean;
@@ -162,11 +164,11 @@ export const starterProfile = (preset: PresetId, handle = ""): StyleProfile => {
   return { preset: p.id, look: { ...p.look, handle }, tone: p.tone, skill: "", refs: emptyRefs(), saved: false };
 };
 
-const LOOK_KEYS = ["theme", "accent", "font", "grid", "pill", "align", "valign", "grain", "numbers", "handle", "logo"] as const;
+const LOOK_KEYS = ["theme", "accent", "font", "grid", "pill", "halo", "align", "valign", "grain", "numbers", "handle", "logo"] as const;
 
 /** Only the look, from an object that holds more (a deck). */
 export function lookOf(from: Look): Look {
-  return { theme: from.theme, accent: from.accent, font: from.font, fields: from.fields ?? [], grid: !!from.grid, pill: !!from.pill, align: from.align, valign: from.valign, grain: from.grain, numbers: from.numbers, handle: from.handle, ...(from.logo ? { logo: from.logo } : {}) };
+  return { theme: from.theme, accent: from.accent, font: from.font, fields: from.fields ?? [], grid: !!from.grid, pill: !!from.pill, halo: from.halo || undefined, align: from.align, valign: from.valign, grain: from.grain, numbers: from.numbers, handle: from.handle, ...(from.logo ? { logo: from.logo } : {}) };
 }
 
 const fieldsKey = (l: Look) => (l.fields ?? []).map((f) => `${f.bg}/${f.ink}`.toLowerCase()).join(" ");
@@ -197,10 +199,11 @@ export function cleanLook(raw: unknown, base: Look): Look | string {
   return {
     theme,
     accent: typeof r.accent === "string" && /^#[0-9a-f]{6}$/i.test(r.accent) ? r.accent.toLowerCase() : base.accent,
-    font: pick(r.font, ["serif", "sans", "grotesque"] as const, base.font),
+    font: pick(r.font, ["serif", "sans", "grotesque", "space"] as const, base.font),
     fields: theme === "custom" && !fields.length ? [DEFAULT_FIELD] : fields,
     grid: typeof r.grid === "boolean" ? r.grid : !!base.grid,
     pill: typeof r.pill === "boolean" ? r.pill : !!base.pill,
+    ...((typeof r.halo === "boolean" ? r.halo : base.halo) ? { halo: true } : {}),
     align: pick(r.align, ["left", "center"] as const, base.align),
     valign: pick(r.valign, ["top", "middle", "bottom"] as const, base.valign),
     grain: typeof r.grain === "boolean" ? r.grain : base.grain,
