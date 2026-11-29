@@ -17,7 +17,7 @@ import { Button } from "../ui";
 import { ResourceShell } from "./shell";
 import { StyleCopier } from "./style-copier";
 
-const FONT_NAME = { serif: "Serif", sans: "Sans", grotesque: "Bricolage Grotesque" } as const;
+const FONT_NAME = { serif: "Serif", sans: "Sans", grotesque: "Bricolage Grotesque", space: "Space Grotesk" } as const;
 
 type Pick = { projectId: string; styleId: string } | null;
 
