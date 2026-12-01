@@ -14,14 +14,16 @@ import { brollFile, hasAudio } from "./broll.mjs";
 import { cleanTexts } from "./texts.mjs";
 import { faceLayers, stageFiles, sfxFile, animsFor, STAGE_KINDS } from "./stage.mjs";
 
-// Encodeur vidéo : celui du Mac. MONTAGE_ENCODER=libx264 pour essayer le rendu sur une autre machine.
-const ENCODER = process.env.MONTAGE_ENCODER || "h264_videotoolbox";
+// Encodeur vidéo : celui du Mac, libx264 ailleurs (worker cloud). MONTAGE_ENCODER force l'un ou l'autre.
+const ENCODER = process.env.MONTAGE_ENCODER || (process.platform === "darwin" ? "h264_videotoolbox" : "libx264");
 
 export { timeline } from "./edl.mjs";
 
 const FPS = 30;
 const SIZES = { "9:16": [1080, 1920], "4:5": [1080, 1350], "1:1": [1080, 1080], "16:9": [1920, 1080] };
-const FACES = join(dirname(fileURLToPath(import.meta.url)), "faces.swift");
+const LIB = dirname(fileURLToPath(import.meta.url));
+/** Détection des visages : Vision (macOS) ou YuNet d'OpenCV (faces.py, image Docker). Mêmes lignes JSON en sortie. */
+export const FACES_CMD = process.platform === "darwin" ? ["swift", join(LIB, "faces.swift")] : [process.env.MONTAGE_PYTHON || "python3", join(LIB, "faces.py")];
 
 export function sizeFor(format, quality) {
   const [w, h] = SIZES[format] || SIZES["9:16"];
@@ -39,7 +41,7 @@ async function detectFaces(plan, rushPaths, dir) {
   }
   const out = {};
   if (files.length) {
-    const txt = await run("swift", [FACES, ...files]).catch((e) => { log("détection des visages indisponible :", e.message); return ""; });
+    const txt = await run(FACES_CMD[0], [FACES_CMD[1], ...files]).catch((e) => { log("détection des visages indisponible :", e.message); return ""; });
     for (const line of txt.split("\n").filter(Boolean)) {
       const j = JSON.parse(line);
       if (j.cx != null) out[Number(j.file.split("/").pop().split(".")[0])] = { cx: j.cx, cy: j.cy, h: j.h };

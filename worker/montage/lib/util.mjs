@@ -42,6 +42,42 @@ export function themeFor(cfg, job = {}) {
   return t;
 }
 
+/** Variables ajoutées aux seules commandes de ce binaire (connexion de Claude) ; voir claudeAuth. */
+let scoped = { bin: "", env: {} };
+const scopedEnv = (cmd) => (scoped.bin && cmd === scoped.bin ? scoped.env : undefined);
+
+const secretOf = (env, name) => {
+  const v = String(env[name] || "").trim();
+  if (v) return v;
+  const f = env[`${name}_FILE`];
+  return f && existsSync(f) ? readFileSync(f, "utf8").trim() : "";
+};
+
+/**
+ * La connexion de Claude : `claude.auth` (config.json) ou MONTAGE_CLAUDE_AUTH.
+ * - "auto" (défaut, le Mac) : rien ne change, Claude Code utilise sa connexion ;
+ * - "account" : l'abonnement, par CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`) ou la connexion déjà faite ;
+ * - "api-key" : ANTHROPIC_API_KEY, payée à l'usage.
+ * Chaque secret vient de sa variable ou d'un fichier (<NOM>_FILE). `claude -p` prend toujours ANTHROPIC_API_KEY quand
+ * elle est là : en mode account elle est retirée, sinon l'usage serait facturé sans que cela se voie. En mode account
+ * et api-key les secrets quittent aussi l'environnement du worker : seul le binaire de Claude les reçoit.
+ */
+export function claudeAuth(cfg, env = process.env) {
+  const mode = String(env.MONTAGE_CLAUDE_AUTH || cfg.claude?.auth || "auto").trim();
+  if (!["auto", "account", "api-key"].includes(mode)) throw new Error(`claude.auth = « ${mode} » : choisis auto, account ou api-key.`);
+  scoped = { bin: "", env: {} };
+  if (mode === "auto") return { mode, ready: true };
+  const token = secretOf(env, "CLAUDE_CODE_OAUTH_TOKEN"), key = secretOf(env, "ANTHROPIC_API_KEY");
+  for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"]) delete env[k];
+  if (mode === "api-key") {
+    scoped = { bin: cfg.claude.bin, env: key ? { ANTHROPIC_API_KEY: key } : {} };
+    return { mode, ready: !!key };
+  }
+  scoped = { bin: cfg.claude.bin, env: token ? { CLAUDE_CODE_OAUTH_TOKEN: token } : {} };
+  const login = join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), ".credentials.json");
+  return { mode, ready: !!token || existsSync(login) };
+}
+
 /** Le jeton est la ligne API_TOKEN=… du fichier de secrets (jamais affiché). */
 function readToken(file) {
   if (!file || !existsSync(file)) return "";
@@ -176,7 +212,7 @@ export function run(cmd, args, { cwd, input, quiet = true, env, binary = false, 
   return new Promise((res, rej) => {
     if (signal?.aborted) return rej(abortError(cmd, signal));
     const guarded = !!(timeoutMs || signal);
-    const p = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, ...(guarded ? { detached: true } : {}) });
+    const p = spawn(cmd, args, { cwd, env: { ...process.env, ...scopedEnv(cmd), ...env }, ...(guarded ? { detached: true } : {}) });
     if (guarded && p.pid) groups.add(p.pid);
     const chunks = []; let err = ""; let size = 0;
     let stopped = null, killTimer = null;

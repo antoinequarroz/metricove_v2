@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { loadConfig, log, sleep, run, freeGb, ensureDir, home, HERE } from "./lib/util.mjs";
+import { claudeAuth, loadConfig, log, sleep, run, freeGb, ensureDir, home, HERE } from "./lib/util.mjs";
 import { Api } from "./lib/api.mjs";
 import { scan } from "./lib/rushes.mjs";
 import { handle, sweepRuns } from "./lib/jobs.mjs";
@@ -25,16 +25,18 @@ import { stagePage } from "./lib/reel/stage.mjs";
 import { speedOf, learnStats, readStats, statsFile } from "./lib/reel/progress.mjs";
 import { FPS, GSAP } from "./lib/reel/vocab.mjs";
 
-const VERSION = "0.22.0";
+const VERSION = "0.23.0";
 const argv = new Set(process.argv.slice(2));
 const cfg = loadConfig();
+const auth = claudeAuth(cfg);
+const CLOUD = process.env.MONTAGE_CLOUD === "1";
 const CONFIG_FILE = process.env.MONTAGE_CONFIG || join(HERE, "config.json");
 const FIXTURES = join(HERE, "test", "fixtures", "reel");
 
 async function check() {
   const ok = (b, m) => console.log(`${b ? "✔" : "✘"} ${m}`);
   const warn = (m) => console.log(`! ${m}`);
-  for (const [bin, args] of [["ffmpeg", ["-version"]], ["ffprobe", ["-version"]], [cfg.whisper.bin, ["--help"]], ["swift", ["--version"]], [cfg.claude.bin, ["--version"]], ["npx", ["--version"]]]) {
+  for (const [bin, args] of [["ffmpeg", ["-version"]], ["ffprobe", ["-version"]], [cfg.whisper.bin, ["--help"]], ...(process.platform === "darwin" ? [["swift", ["--version"]]] : [[process.env.MONTAGE_PYTHON || "python3", ["-c", "import cv2"]]]), [cfg.claude.bin, ["--version"]], ["npx", ["--version"]]]) {
     // npx comme le worker le lance (hf-cli : le dossier du Node du worker en tête du PATH).
     ok(await run(bin, args, bin === "npx" ? { env: { PATH: HF.toolPath() } } : {}).then(() => true, () => false), bin);
   }
@@ -66,6 +68,7 @@ async function check() {
     }
     rmSync(dir, { recursive: true, force: true });
   } catch (e) { ok(false, `hyperframes sur la fixture : ${e.message}`); }
+  if (auth.mode !== "auto") ok(auth.ready, `connexion de Claude : ${auth.mode === "account" ? "abonnement (CLAUDE_CODE_OAUTH_TOKEN)" : "clé API (ANTHROPIC_API_KEY)"}`);
   const f = await claudeFlags(cfg);
   ok(f.found && f.restricted && f.tools && f.stream, f.found ? `claude : --restricted, --tools, stream-json${f.missing.length ? ` (manque ${f.missing.join(", ")} : mets Claude Code à jour)` : ""}` : "claude introuvable");
   if (cfg.reel?.restricted === false) warn("reel.restricted = false : Claude refuse le mode restreint sur ce Mac, les vidéos s'écrivent par l'ancien appel, sans relecture en images (lance « claude » puis /login, puis --setup-reel)");
@@ -268,6 +271,9 @@ function isWorker(pid) {
 }
 
 async function loop() {
+  // Réclamer des tâches depuis le cloud demande la file commune (METRI-66) : aujourd'hui l'inventaire d'un second worker
+  // effacerait les rushes du Mac sur le site, et il prendrait des montages dont les rushes ne sont que sur le Mac.
+  if (CLOUD) throw new Error("Le worker cloud ne réclame pas encore de tâches : il effacerait la liste des rushes du Mac (METRI-66).");
   takeLock();
   // Verrou pris : aucun autre worker ne tourne, les dossiers de passages vidéo qui restent sont des restes d'un arrêt.
   sweepRuns(cfg);
