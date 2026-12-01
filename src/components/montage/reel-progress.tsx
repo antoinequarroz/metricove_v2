@@ -367,11 +367,13 @@ export const DISPLAY_FONT: Record<Look["font"], React.CSSProperties> = {
   serif: { fontFamily: "var(--font-display-serif), Georgia, serif", fontWeight: 400, letterSpacing: "-0.01em", lineHeight: 1.02 },
   sans: { fontFamily: "var(--font-geist-sans), system-ui, sans-serif", fontWeight: 700, letterSpacing: "-0.03em", lineHeight: 1.02 },
   grotesque: { fontFamily: "var(--font-grotesque), var(--font-geist-sans), sans-serif", fontWeight: 700, fontStretch: "90%", letterSpacing: "-0.035em", lineHeight: 0.98 },
+  space: { fontFamily: "var(--font-space), var(--font-geist-sans), sans-serif", fontWeight: 700, letterSpacing: "-0.025em", lineHeight: 0.98 },
 };
 const BODY_FONT: Record<Look["font"], string> = {
   serif: "var(--font-geist-sans), system-ui, sans-serif",
   sans: "var(--font-geist-sans), system-ui, sans-serif",
   grotesque: "var(--font-manrope), var(--font-geist-sans), sans-serif",
+  space: "var(--font-inter), var(--font-geist-sans), sans-serif",
 };
 /** Pixels of the 1080 px wide video, in the frame (a container of inline size). */
 const px = (n: number) => `calc(100cqw * ${n} / 1080)`;
