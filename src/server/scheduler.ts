@@ -7,6 +7,8 @@ import { getPublisher } from "./publishers";
 import type { MediaFile } from "./publishers/types";
 import { mimeOfFile } from "@/lib/formats";
 import type { Post } from "@/lib/types";
+import { nextRetry } from "@/lib/delivery";
+import { alertFailure, watchWorker, morningDigest } from "./alerts";
 
 const g = globalThis as unknown as { __metricoveTimer?: NodeJS.Timeout; __metricoveBusy?: boolean; __metricoveAgain?: boolean };
 
@@ -26,6 +28,9 @@ export async function tick() {
       for (const post of claimDuePosts()) await publishOne(post);
     } while (g.__metricoveAgain);
     refreshStatsIfStale();
+    // Mails: the Mac gone for too long while work waits, and the summary of the morning.
+    await watchWorker();
+    await morningDigest();
   } catch (e) {
     console.error("[scheduler]", e);
   } finally {
@@ -55,7 +60,9 @@ async function publishOne(post: Post) {
   // A carousel: every media in order. A missing one stops the publication rather than posting fewer.
   const items = post.mediaIds && post.mediaIds.length > 1 ? post.mediaIds.map(fileOf) : undefined;
   if (items?.some((f) => !f?.path)) {
-    savePost({ ...post, status: "failed", error: "Une photo ou une vidéo du carrousel a été supprimée de la bibliothèque." });
+    const saved: Post = { ...post, status: "failed", error: "Une photo ou une vidéo du carrousel a été supprimée de la bibliothèque.", retryAt: undefined };
+    savePost(saved);
+    if (!post.alertedAt) await alertFailure(saved);
     return;
   }
 
@@ -64,13 +71,24 @@ async function publishOne(post: Post) {
   const results = { ...post.results, ...(await publisher.publish(post, pending, media, items as MediaFile[] | undefined)) };
   const failed = Object.entries(results).filter(([, r]) => r.status === "failed");
 
-  savePost({
+  // A failure that may pass (network, "internal"…) is tried again by itself, after 5 then 30 minutes. Accounts
+  // already published keep their result, so a retry never posts twice.
+  const attempts = (post.attempts ?? 0) + 1;
+  const retryAt = failed.length ? nextRetry(attempts, failed.map(([, r]) => r.error ?? "")) : undefined;
+  const saved: Post = {
     ...post,
     results,
     status: failed.length ? "failed" : "published",
     error: failed.length ? failed.map(([id, r]) => `${accounts.find((a) => a.id === id)?.handle ?? id} : ${r.error}`).join("\n") : undefined,
-  });
-  console.log(`[scheduler] post ${post.id} → ${failed.length ? "échec" : "publié"} via ${publisher.name}`);
+    attempts,
+    retryAt: retryAt?.toISOString(),
+  };
+  savePost(saved);
+  console.log(
+    `[scheduler] post ${post.id} → ${failed.length ? (retryAt ? `échec, nouvel essai à ${retryAt.toISOString()}` : "échec définitif") : "publié"} via ${publisher.name} (essai ${attempts})`,
+  );
+  // Failed for good: Antoine hears about it now, once per post.
+  if (failed.length && !retryAt && !post.alertedAt) await alertFailure(saved);
 }
 
 export function startScheduler(intervalMs = 15_000) {

@@ -122,6 +122,12 @@ export function db() {
     conn.exec("alter table posts add column review text");
     conn.exec("update posts set status = 'review' where status = 'draft' and origin != 'manual'");
   }
+  // Automatic retries of failed posts, and the alert sent when they fail for good.
+  if (!cols.includes("attempts")) {
+    conn.exec("alter table posts add column attempts integer");
+    conn.exec("alter table posts add column retry_at text");
+    conn.exec("alter table posts add column alerted_at text");
+  }
   globalForDb.__metricoveDb = conn;
   maybeSeed(conn);
   return conn;
@@ -311,6 +317,9 @@ type PostRow = {
   prepared_by?: string | null;
   created_at?: string | null;
   review?: string | null;
+  attempts?: number | null;
+  retry_at?: string | null;
+  alerted_at?: string | null;
 };
 
 const toPost = (r: PostRow): Post => ({
@@ -329,6 +338,9 @@ const toPost = (r: PostRow): Post => ({
   preparedBy: r.prepared_by ?? undefined,
   createdAt: r.created_at ?? undefined,
   review: r.review ? JSON.parse(r.review) : undefined,
+  attempts: r.attempts ?? undefined,
+  retryAt: r.retry_at ?? undefined,
+  alertedAt: r.alerted_at ?? undefined,
 });
 
 export function listPosts(): Post[] {
@@ -343,12 +355,13 @@ export function getPost(id: string): Post | undefined {
 export function savePost(p: Post) {
   db()
     .prepare(
-      `insert into posts (id, account_ids, caption, media_id, media_ids, scheduled_at, status, origin, results, error, youtube, format, prepared_by, created_at, review, updated_at)
-       values (@id, @accountIds, @caption, @mediaId, @mediaIds, @scheduledAt, @status, @origin, @results, @error, @youtube, @format, @preparedBy, @createdAt, @review, @now)
+      `insert into posts (id, account_ids, caption, media_id, media_ids, scheduled_at, status, origin, results, error, youtube, format, prepared_by, created_at, review, attempts, retry_at, alerted_at, updated_at)
+       values (@id, @accountIds, @caption, @mediaId, @mediaIds, @scheduledAt, @status, @origin, @results, @error, @youtube, @format, @preparedBy, @createdAt, @review, @attempts, @retryAt, @alertedAt, @now)
        on conflict(id) do update set account_ids=excluded.account_ids, caption=excluded.caption, media_id=excluded.media_id, media_ids=excluded.media_ids,
          scheduled_at=excluded.scheduled_at, status=excluded.status, origin=excluded.origin, results=excluded.results,
          error=excluded.error, youtube=excluded.youtube, format=excluded.format, prepared_by=excluded.prepared_by,
-         created_at=coalesce(posts.created_at, excluded.created_at), review=excluded.review, updated_at=excluded.updated_at`,
+         created_at=coalesce(posts.created_at, excluded.created_at), review=excluded.review, attempts=excluded.attempts,
+         retry_at=excluded.retry_at, alerted_at=excluded.alerted_at, updated_at=excluded.updated_at`,
     )
     .run({
       ...p,
@@ -363,6 +376,9 @@ export function savePost(p: Post) {
       preparedBy: p.preparedBy ?? null,
       createdAt: p.createdAt ?? new Date().toISOString(),
       review: p.review && (p.review.notes.length || p.review.versions.length) ? JSON.stringify(p.review) : null,
+      attempts: p.attempts ?? null,
+      retryAt: p.retryAt ?? null,
+      alertedAt: p.alertedAt ?? null,
       now: new Date().toISOString(),
     });
 }
@@ -372,7 +388,8 @@ export function deletePost(id: string) {
 }
 
 /**
- * Atomically claims posts that are due, so two ticks never publish the same post.
+ * Atomically claims posts that are due, and failed posts whose automatic retry has come, so two ticks never
+ * publish the same post.
  */
 export function claimDuePosts(now = new Date()): Post[] {
   const conn = db();
@@ -381,7 +398,16 @@ export function claimDuePosts(now = new Date()): Post[] {
       .prepare("select * from posts where status = 'scheduled' and scheduled_at <= ? order by scheduled_at limit 20")
       .all(now.toISOString()) as PostRow[];
     const mark = conn.prepare("update posts set status = 'publishing', updated_at = ? where id = ? and status = 'scheduled'");
-    return rows.filter((r) => mark.run(now.toISOString(), r.id).changes === 1).map((r) => ({ ...toPost(r), status: "publishing" as const }));
+    const due = rows.filter((r) => mark.run(now.toISOString(), r.id).changes === 1).map((r) => ({ ...toPost(r), status: "publishing" as const }));
+    // Failed posts whose automatic retry has come.
+    const again = conn
+      .prepare("select * from posts where status = 'failed' and retry_at is not null and retry_at <= ? order by retry_at limit 20")
+      .all(now.toISOString()) as PostRow[];
+    const markAgain = conn.prepare("update posts set status = 'publishing', retry_at = null, updated_at = ? where id = ? and status = 'failed' and retry_at is not null");
+    const retried = again
+      .filter((r) => markAgain.run(now.toISOString(), r.id).changes === 1)
+      .map((r) => ({ ...toPost(r), status: "publishing" as const, retryAt: undefined }));
+    return [...due, ...retried];
   });
   return tx();
 }
