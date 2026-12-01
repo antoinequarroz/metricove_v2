@@ -59,7 +59,7 @@ const CHARTE_SCHEMA = {
       properties: {
         theme: { type: "string", enum: ["custom", "paper", "night", "accent", "gradient"] },
         accent: { type: "string", description: "#rrggbb : la couleur d'accent de la marque" },
-        font: { type: "string", enum: ["serif", "sans", "grotesque"] },
+        font: { type: "string", enum: ["serif", "sans", "grotesque", "space"] },
         fields: {
           type: "array",
           description: "1 à 3 fonds de la marque avec la couleur du texte posé dessus (#rrggbb), du plus utilisé au moins utilisé",
@@ -110,7 +110,7 @@ CE QUE METRICOVE SAIT DESSINER (choisis dans ces limites)
 - theme : "custom" (le plus fidèle : 1 à 3 fonds de la marque que les visuels prennent à tour de rôle) ; sinon "paper" (fond clair), "night" (fond sombre), "accent" (fond de la couleur d'accent), "gradient".
 - fields : avec "custom", 1 à 3 fonds { bg, ink } : la couleur de fond et la couleur du texte posé dessus, toujours bien lisible (contraste fort). Mets d'abord le fond principal de la marque.
 - accent : la couleur qui sert aux mots mis en valeur, aux numéros et aux détails. Choisis une couleur vive de la charte, différente des fonds.
-- font : "grotesque" (titres Bricolage Grotesque, très display, serrés), "sans" (sans empattement neutre, type Inter), "serif" (à empattements). Prends la plus proche des polices de la charte ; donne les vrais noms dans fonts.
+- font : "grotesque" (titres Bricolage Grotesque, très display, serrés), "space" (titres Space Grotesk, géométriques et techniques, textes Inter), "sans" (sans empattement neutre, type Inter), "serif" (à empattements). Prends la plus proche des polices de la charte ; donne les vrais noms dans fonts.
 - grid : quadrillage fin en fond, seulement si la marque en utilise.
 - align : "left" ou "center", selon la mise en page de la charte.
 - logo : ${site?.logos?.length ? "l'adresse exacte d'un logo de la liste LOGOS POSSIBLES (préfère un SVG ou un PNG du logo seul, jamais une photo ni l'image de partage si autre chose existe), sinon vide" : "laisse vide (pas de site)"}.

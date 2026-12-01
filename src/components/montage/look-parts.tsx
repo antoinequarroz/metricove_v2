@@ -138,6 +138,7 @@ export function LookControls({ look, onChange, suggestedHandle }: { look: Look; 
               { value: "serif", label: "Élégant" },
               { value: "sans", label: "Net" },
               { value: "grotesque", label: "Grotesque" },
+              { value: "space", label: "Tech" },
             ]}
           />
           <div className="flex rounded-lg border border-line bg-bg-2/70 p-0.5">
@@ -198,6 +199,7 @@ export function LookControls({ look, onChange, suggestedHandle }: { look: Look; 
       <div className="flex flex-wrap gap-x-5 gap-y-2 pt-1">
         <Toggle label="Grain" checked={look.grain} onChange={(grain) => onChange({ grain })} />
         <Toggle label="Quadrillage" checked={!!look.grid} onChange={(grid) => onChange({ grid })} />
+        <Toggle label="Halo et fin de titre en couleur" checked={!!look.halo} onChange={(halo) => onChange({ halo })} />
         <Toggle label="Numéros de page" checked={look.numbers} onChange={(numbers) => onChange({ numbers })} />
         {look.numbers && <Toggle label="En étiquette" checked={!!look.pill} onChange={(pill) => onChange({ pill })} />}
       </div>
@@ -205,7 +207,7 @@ export function LookControls({ look, onChange, suggestedHandle }: { look: Look; 
   );
 }
 
-function Swatch({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+export function Swatch({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
     <label className="press relative size-7 shrink-0 cursor-pointer rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.15)]" style={{ background: value }} title={`${label} : ${value}`}>
       <input type="color" value={value} onChange={(e) => onChange(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0" aria-label={label} />

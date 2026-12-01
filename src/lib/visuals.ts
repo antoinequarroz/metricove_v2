@@ -93,6 +93,26 @@ const isDark = (hex: string) => {
   return 0.299 * r + 0.587 * g + 0.114 * b < 165;
 };
 
+/** The accent as a text color: lighter on a dark background, so that a deep accent stays readable there. */
+const accentText = (accent: string, onDark: boolean) => (onDark ? [mix(accent, [255, 255, 255], 0.38), mix(accent, [255, 255, 255], 0.62)] : [accent, mix(accent, [255, 255, 255], 0.12)]);
+
+/**
+ * The word where the end of a title starts: its last line if it was written on several, else its last sentence,
+ * else the last line as it is drawn. Infinity when there is nothing before it (or after).
+ */
+function titleTail(title: string, lines: string[]): number {
+  const count = (text: string) => text.split(/\s+/).filter(Boolean).length;
+  const written = title.split("\n").filter((l) => l.trim());
+  const all = title.split(/\s+/).filter(Boolean);
+  const drawn = lines.reduce((sum, l) => sum + count(l), 0);
+  // A word cut in two, or a title cut short, no longer counts the same: the last line drawn is the only safe answer.
+  const same = drawn === all.length && !lines.at(-1)?.endsWith("…");
+  const sentence = all.slice(0, -1).findLastIndex((w) => /[.?!…:]$/.test(w));
+  if (same && written.length > 1) return all.length - count(written.at(-1)!);
+  if (same && sentence >= 0 && all.slice(sentence + 1).some((w) => /[\p{L}\p{N}]/u.test(w))) return sentence + 1;
+  return lines.length > 1 ? drawn - count(lines.at(-1)!) : Infinity;
+}
+
 type Palette = { ink: string; sub: string; mark: string };
 
 /** The field of a slide in the "custom" theme: the fields of the brand, taken in turn. */
@@ -123,7 +143,7 @@ function palette(deck: Deck, onPhoto: boolean, field?: LookField): Palette {
 
 /* ---------- Fonts ---------- */
 
-export type Fonts = { serif: string; sans: string; grotesque: string; manrope: string };
+export type Fonts = { serif: string; sans: string; grotesque: string; manrope: string; space: string; inter: string };
 
 /** The app's own fonts, as the canvas must name them. */
 export function appFonts(): Fonts {
@@ -132,19 +152,23 @@ export function appFonts(): Fonts {
   const sans = css.getPropertyValue("--font-geist-sans").trim();
   const grotesque = css.getPropertyValue("--font-grotesque").trim();
   const manrope = css.getPropertyValue("--font-manrope").trim();
+  const space = css.getPropertyValue("--font-space").trim();
+  const inter = css.getPropertyValue("--font-inter").trim();
   const withFallback = (name: string, rest: string) => `${name ? `${name}, ` : ""}${rest}`;
   return {
     serif: withFallback(serif, "Georgia, serif"),
     sans: withFallback(sans, "system-ui, sans-serif"),
     grotesque: withFallback(grotesque, withFallback(sans, "system-ui, sans-serif")),
     manrope: withFallback(manrope, withFallback(sans, "system-ui, sans-serif")),
+    space: withFallback(space, withFallback(sans, "system-ui, sans-serif")),
+    inter: withFallback(inter, withFallback(sans, "system-ui, sans-serif")),
   };
 }
 
 /** Waits until the fonts are ready, so the first drawing does not use a fallback. */
 export async function loadFonts(f: Fonts) {
   if (!document.fonts?.load) return;
-  const wanted = [`400 80px ${f.serif}`, `400 40px ${f.sans}`, `600 40px ${f.sans}`, `700 80px ${f.sans}`, `700 80px ${f.grotesque}`, `500 40px ${f.manrope}`, `700 40px ${f.manrope}`];
+  const wanted = [`400 80px ${f.serif}`, `400 40px ${f.sans}`, `600 40px ${f.sans}`, `700 80px ${f.sans}`, `700 80px ${f.grotesque}`, `500 40px ${f.manrope}`, `700 40px ${f.manrope}`, `700 80px ${f.space}`, `400 40px ${f.inter}`, `600 40px ${f.inter}`];
   await Promise.all(wanted.map((font) => document.fonts.load(font))).catch(() => {});
 }
 
@@ -316,6 +340,7 @@ export function drawSlide(ctx: CanvasRenderingContext2D, deck: Deck, index: numb
   const field = fieldOf(deck, index);
   const pal = palette(deck, !!photo, field);
   const brand = deck.font === "grotesque";
+  const space = deck.font === "space";
   ctx.save();
   ctx.textBaseline = "alphabetic";
 
@@ -357,6 +382,20 @@ export function drawSlide(ctx: CanvasRenderingContext2D, deck: Deck, index: numb
       ctx.fillRect(0, 0, W, H);
     }
   }
+  if (deck.halo && !photo) {
+    const [r, g, b] = rgb(deck.accent);
+    const dark = isDark(field?.bg ?? (deck.theme === "paper" ? "#f4f1ea" : "#151514"));
+    for (const [x, y, size, strength] of [
+      [W * 0.95, H, 0.95, dark ? 0.24 : 0.16],
+      [W * 0.05, 0, 0.7, dark ? 0.1 : 0.06],
+    ]) {
+      const glow = ctx.createRadialGradient(x, y, 0, x, y, W * size);
+      glow.addColorStop(0, `rgba(${r},${g},${b},${strength})`);
+      glow.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
   if (deck.grid && !photo) {
     // Fine squared lines in the color of the text, eight squares across.
     const step = W / 8;
@@ -382,7 +421,7 @@ export function drawSlide(ctx: CanvasRenderingContext2D, deck: Deck, index: numb
   const safe = deck.format === "9:16" ? 150 : 0;
   const top = pad + safe;
   const bottom = H - pad - safe;
-  const small = brand ? `700 30px ${fonts.manrope}` : `600 30px ${fonts.sans}`;
+  const small = brand ? `700 30px ${fonts.manrope}` : space ? `600 30px ${fonts.inter}` : `600 30px ${fonts.sans}`;
   spacing(ctx, 0);
   let headRoom = 0;
   let footRoom = 0;
@@ -450,17 +489,18 @@ export function drawSlide(ctx: CanvasRenderingContext2D, deck: Deck, index: numb
     const box = { x: pad, y: top + headRoom, width: W - pad * 2, height: bottom - footRoom - (top + headRoom) };
     const mark = title ? 46 : 0;
     const gap = title && body ? 44 : 0;
-    // Brand font: tight, slightly narrow titles (as on the site), and Manrope for the texts.
+    // Brand fonts: tight, slightly narrow Bricolage titles with Manrope texts (LivreMatch),
+    // or tight Space Grotesk titles with Inter texts (antoinequarroz.ch).
     const titleStyle: Style = (size) => {
-      ctx.font = brand ? `700 ${size}px ${fonts.grotesque}` : deck.font === "serif" ? `400 ${size}px ${fonts.serif}` : `700 ${size}px ${fonts.sans}`;
-      spacing(ctx, brand ? -0.035 * size : 0, brand ? "semi-condensed" : "normal");
+      ctx.font = brand ? `700 ${size}px ${fonts.grotesque}` : space ? `700 ${size}px ${fonts.space}` : deck.font === "serif" ? `400 ${size}px ${fonts.serif}` : `700 ${size}px ${fonts.sans}`;
+      spacing(ctx, brand ? -0.035 * size : space ? -0.025 * size : 0, brand ? "semi-condensed" : "normal");
     };
     const bodyStyle: Style = (size) => {
-      ctx.font = brand ? `500 ${size}px ${fonts.manrope}` : `400 ${size}px ${fonts.sans}`;
+      ctx.font = brand ? `500 ${size}px ${fonts.manrope}` : space ? `400 ${size}px ${fonts.inter}` : `400 ${size}px ${fonts.sans}`;
       spacing(ctx, 0);
     };
     const titleFrom = brand ? (title.length > 60 ? 100 : 136) : deck.font === "serif" ? (title.length > 60 ? 112 : 148) : title.length > 60 ? 92 : 124;
-    const titleLeading = brand ? 1 : deck.font === "serif" ? 1.04 : 1.1;
+    const titleLeading = brand ? 1 : space ? 1.02 : deck.font === "serif" ? 1.04 : 1.1;
     // The text keeps at least a third of the height when there is a title, and the title takes the rest.
     let b0 = body ? fit(ctx, body, bodyStyle, { width: box.width, height: title ? box.height * 0.42 : box.height }, title ? 44 : 64, 30, 1.42) : undefined;
     let bodyH = b0 ? b0.lines.length * b0.lineHeight : 0;
@@ -484,8 +524,31 @@ export function drawSlide(ctx: CanvasRenderingContext2D, deck: Deck, index: numb
       y += mark;
       titleStyle(t0.size);
       ctx.fillStyle = pal.ink;
+      // With the halo, the end of the title takes the accent color (not on a background already in that color).
+      const tail = deck.halo && !photo && pal.mark.toLowerCase() === deck.accent.toLowerCase() ? titleTail(title, t0.lines) : Infinity;
+      const [from, to] = accentText(deck.accent, isDark(field?.bg ?? (deck.theme === "paper" ? "#f4f1ea" : "#151514")));
+      let n = 0;
       for (const line of t0.lines) {
-        ctx.fillText(line, x, y + t0.size * 0.86);
+        const words = line.split(/\s+/).filter(Boolean);
+        const base = y + t0.size * 0.86;
+        const keep = Math.max(0, Math.min(words.length, tail - n));
+        n += words.length;
+        if (keep === words.length) ctx.fillText(line, x, base);
+        else {
+          const width = ctx.measureText(line).width;
+          const left = center ? x - width / 2 : x;
+          const head = keep ? `${words.slice(0, keep).join(" ")} ` : "";
+          const start = left + ctx.measureText(head).width;
+          const g = ctx.createLinearGradient(start, 0, left + width, 0);
+          g.addColorStop(0, from);
+          g.addColorStop(1, to);
+          ctx.textAlign = "left";
+          if (head) ctx.fillText(head, left, base);
+          ctx.fillStyle = g;
+          ctx.fillText(words.slice(keep).join(" "), start, base);
+          ctx.fillStyle = pal.ink;
+          ctx.textAlign = center ? "center" : "left";
+        }
         y += t0.lineHeight;
       }
       y += gap;
