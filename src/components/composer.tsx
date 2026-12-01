@@ -302,6 +302,12 @@ function ComposerForm() {
             {existing && existing.status !== "draft" && Object.keys(existing.results ?? {}).length > 0 && (
               <section className="rounded-xl border border-line bg-surface-2/60 p-3 text-[12.5px]">
                 <p className="mb-2 font-medium">Résultat par compte</p>
+                {existing.status === "failed" && (existing.attempts ?? 0) > 0 && (
+                  <p className="mb-2 text-ink-2">
+                    {existing.attempts} essai{(existing.attempts ?? 0) > 1 ? "s" : ""}
+                    {existing.retryAt ? ` · nouvel essai automatique à ${fmt(existing.retryAt, "HH:mm")}` : " · plus de nouvel essai automatique"}
+                  </p>
+                )}
                 <ul className="flex flex-col gap-2">
                   {accounts
                     .filter((a) => existing.accountIds.includes(a.id))

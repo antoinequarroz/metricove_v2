@@ -113,6 +113,12 @@ export type Post = {
   youtube?: YouTubeOptions;
   results?: Record<string, TargetResult>;
   error?: string;
+  /** Publications tried for this post (first send and automatic retries). Reset when the post is edited or retried by hand. */
+  attempts?: number;
+  /** When the scheduler tries a failed post again by itself. Absent: no automatic retry left. */
+  retryAt?: string;
+  /** When Antoine was told by mail that the post failed for good. */
+  alertedAt?: string;
 };
 
 /** A named group of accounts, e.g. one brand or one client. An account can be in several projects. */

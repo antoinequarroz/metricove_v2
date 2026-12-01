@@ -5,7 +5,7 @@ import { CalendarDays, Clapperboard, Users, BarChart3, Settings, Search, Plus, C
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
 import { NETWORK_ORDER } from "@/lib/networks";
 import { useProjectAccounts, useStore } from "@/lib/store";
 import type { Account, Project } from "@/lib/types";
@@ -40,7 +40,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         .catch((e: Error) => setError(e.message));
     Promise.resolve(useStore.persist.rehydrate())
       .then(load)
-      .finally(() => setReady(true));
+      .finally(() => {
+        setReady(true);
+        // A link from a mail (?post=<id>) opens that post.
+        const url = new URL(window.location.href);
+        const post = url.searchParams.get("post");
+        if (post && useStore.getState().posts.some((p) => p.id === post)) useStore.getState().openComposer({ postId: post });
+        if (post) {
+          url.searchParams.delete("post");
+          window.history.replaceState(null, "", url.pathname + url.search);
+        }
+      });
     // Refresh statuses while the tab is visible (published, failed...).
     const id = setInterval(() => document.visibilityState === "visible" && load(), 20_000);
     const onFocus = () => load();
@@ -73,6 +83,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <main className="flex min-w-0 flex-1 flex-col p-2 pl-0 max-md:p-0">
         <MobileBar />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-surface/70 shadow-card backdrop-blur-xl max-md:rounded-none max-md:border-0">
+          {ready && <FailureBanner />}
           {error && !useStore.getState().loaded ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
               <p className="text-[15px] font-medium">Impossible de charger les données</p>
@@ -244,6 +255,35 @@ function Sidebar() {
         </div>
       </div>
     </aside>
+  );
+}
+
+/** Posts that failed for good (no automatic retry left): a red line on every page until they are dealt with. */
+function FailureBanner() {
+  const posts = useStore((s) => s.posts);
+  const openComposer = useStore((s) => s.openComposer);
+  const retryPost = useStore((s) => s.retryPost);
+  const failed = posts.filter((p) => p.status === "failed" && !p.retryAt).sort((a, b) => b.scheduledAt.localeCompare(a.scheduledAt));
+  if (!failed.length) return null;
+  const first = failed[0];
+  const label = first.caption.split("\n").find((l) => l.trim())?.slice(0, 70) || "Post sans texte";
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-danger/20 bg-danger/[0.08] px-5 py-2 text-[13px] max-md:px-4">
+      <span className="size-2 shrink-0 rounded-full bg-danger" />
+      <p className="min-w-0 flex-1 truncate">
+        <span className="font-medium text-danger">{failed.length > 1 ? `${failed.length} publications ont échoué` : "Une publication a échoué"}</span>
+        <span className="text-ink-2"> · « {label} »</span>
+      </p>
+      <button className="press rounded-md px-2 py-1 font-medium text-ink-2 hover:bg-ink/5 hover:text-ink" onClick={() => openComposer({ postId: first.id })}>
+        Ouvrir
+      </button>
+      <button
+        className="press rounded-md bg-danger px-2.5 py-1 font-medium text-white hover:brightness-110"
+        onClick={() => retryPost(first.id).catch((e: Error) => toast.error("Pas relancé", { description: e.message }))}
+      >
+        Réessayer
+      </button>
+    </div>
   );
 }
 
