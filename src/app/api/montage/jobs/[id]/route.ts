@@ -8,7 +8,7 @@ import { cleanVideoLook, MAX_REF_IMAGES } from "@/lib/profiles";
 import { markSent, notesAsMarks } from "@/server/review-notes";
 import { ingestVideo } from "@/server/media";
 import { applyCaptionRevision, failCaptionRevision } from "@/server/post-review";
-import { cleanEdl, cleanMarks, cleanReel, deleteJob, dropPreviews, EMPTY_EDL, getJob, addVersion, pageJob, previewPath, queue, release, reportRun, restoreReel, saveJob, staleWrite, touchJob, touchWorker, workerStatus } from "@/server/montage";
+import { cleanEdl, cleanMarks, cleanReel, deleteJob, dropPreviews, EMPTY_EDL, getJob, addVersion, pageJob, previewPath, queue, release, reportRun, restoreReel, saveJob, staleWrite, touchJob, touchWorker, workerKind, workerStatus } from "@/server/montage";
 import fs from "node:fs";
 import { cleanCharteResult, cleanPlanResult, cleanStrategyResult } from "@/lib/strategy";
 
@@ -221,7 +221,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
   const fromWorker = b.status !== undefined || b.step !== undefined || b.progress !== undefined || b.phase !== undefined;
   // The tail of a run that is over (stopped, cancelled, taken back, or a new request queued after a stop): stored
   // nowhere, so that it neither cancels the next request nor brings an old run back on screen.
-  const stale = fromWorker ? staleWrite(job, b.run) : undefined;
+  const stale = fromWorker ? staleWrite(job, b.run, undefined, workerKind(req)) : undefined;
   if (stale) return NextResponse.json({ error: stale }, { status: 409 });
   if (b.status === "failed") {
     job.error = (b.error ?? "Erreur inconnue sur le Mac").slice(0, 2000);
@@ -324,7 +324,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
     saveJob(job);
     touchJob(job.id);
     // A busy Mac sends no claim: its reports say it is there (any worker version).
-    touchWorker(job.id);
+    touchWorker(job.id, workerKind(req));
   }
   return NextResponse.json({ job: pageJob(job) });
 }

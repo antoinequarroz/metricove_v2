@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { NextResponse } from "next/server";
 import { isVideoJob } from "@/lib/montage";
 import { cleanLook } from "@/lib/profiles";
-import { addVersion, cleanEdl, cleanReel, dropUpload, EMPTY_EDL, getJob, moveInto, pageJob, previewPath, release, staleWrite, takeUpload, UploadError } from "@/server/montage";
+import { addVersion, cleanEdl, cleanReel, dropUpload, EMPTY_EDL, getJob, moveInto, pageJob, previewPath, release, staleWrite, workerKind, takeUpload, UploadError } from "@/server/montage";
 
 /**
  * The worker sends a proposal: { edl, notes?, upload? (preview video) }, or for an animated reel { reel, notes?, upload }.
@@ -20,7 +20,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
   // A video from a run that is over (stopped, cancelled, or a new request queued after a stop): it would cancel the
   // request that follows and bring back a video nobody wants. Nothing is stored, its upload is dropped.
-  const stale = staleWrite(job, b.run, isVideoJob(job) || !!(b.reel as { video?: unknown } | null | undefined)?.video);
+  const stale = staleWrite(job, b.run, isVideoJob(job) || !!(b.reel as { video?: unknown } | null | undefined)?.video, workerKind(req));
   if (stale) {
     dropUpload(b.upload);
     return NextResponse.json({ error: stale }, { status: 409 });

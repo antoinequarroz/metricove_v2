@@ -1,8 +1,17 @@
 # Le worker de montage dans Docker (METRI-65)
 
 Image Linux du worker : Chromium, ffmpeg, HyperFrames, whisper.cpp, détection des visages (YuNet). Elle rend les mêmes
-vidéos que le Mac. **Elle ne réclame pas encore de tâches** : la commande `travailler` refuse de démarrer tant que la file
-commune (METRI-66) n'existe pas. Un second worker effacerait la liste des rushes du Mac sur le site.
+vidéos que le Mac.
+
+## Cloud d'abord, Mac en secours (METRI-66)
+
+- Le worker cloud ne prend que les **reels vidéo** : ni rush, ni musique du dossier du Mac. Le reste (face cam, carrousels,
+  légendes, couvertures…) va au Mac, comme avant.
+- Quand le cloud est là, le Mac lui laisse ces reels. Il les prend si le cloud n'est pas vu depuis 30 s, si une demande
+  attend depuis 10 min, ou si le cloud l'a commencée deux fois sans finir (mémoire, plantage).
+- Une vidéo que le cloud rend en échec reste en échec : relance-la depuis le Studio.
+- Le cloud n'envoie jamais d'inventaire : le site refuse sa liste de rushes, et un site d'avant METRI-66 lui répond 404.
+- Sans connexion à Claude, `travailler` refuse de démarrer. Le worker du Mac n'a rien à changer.
 
 ## Construire
 
@@ -28,7 +37,7 @@ Trois rendus, leur durée, puis la mémoire maximale du conteneur. Internet sert
 | `verifier` (défaut) | `montage.mjs --check` |
 | `essai [fixture]` | rendus d'essai |
 | `preparer` | installe GSAP, Claude Code et le modèle Whisper (1,6 Go) dans `/data` |
-| `travailler` | la boucle du worker : refusée jusqu'à METRI-66 |
+| `travailler` | la boucle : réclame les reels vidéo et les rend |
 
 Monte un volume sur `/data` pour garder les outils, les polices, les caches et `config.json`. GSAP et Claude Code ne sont
 pas dans l'image : ils s'installent à la première utilisation, depuis npm.

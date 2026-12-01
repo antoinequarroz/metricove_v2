@@ -25,7 +25,7 @@ import { stagePage } from "./lib/reel/stage.mjs";
 import { speedOf, learnStats, readStats, statsFile } from "./lib/reel/progress.mjs";
 import { FPS, GSAP } from "./lib/reel/vocab.mjs";
 
-const VERSION = "0.23.0";
+const VERSION = "0.24.0";
 const argv = new Set(process.argv.slice(2));
 const cfg = loadConfig();
 const auth = claudeAuth(cfg);
@@ -271,9 +271,9 @@ function isWorker(pid) {
 }
 
 async function loop() {
-  // Réclamer des tâches depuis le cloud demande la file commune (METRI-66) : aujourd'hui l'inventaire d'un second worker
-  // effacerait les rushes du Mac sur le site, et il prendrait des montages dont les rushes ne sont que sur le Mac.
-  if (CLOUD) throw new Error("Le worker cloud ne réclame pas encore de tâches : il effacerait la liste des rushes du Mac (METRI-66).");
+  // Dans le cloud (METRI-66) : ni inventaire des rushes (il remplacerait celui du Mac), ni musiques, ni B-roll. Et pas de
+  // tâche réclamée sans connexion à Claude : elle échouerait au lieu d'aller au Mac.
+  if (CLOUD && !auth.ready) throw new Error(`Connexion de Claude absente (mode ${auth.mode}) : voir docker/README.md.`);
   takeLock();
   // Verrou pris : aucun autre worker ne tourne, les dossiers de passages vidéo qui restent sont des restes d'un arrêt.
   sweepRuns(cfg);
@@ -286,17 +286,17 @@ async function loop() {
   setStageApi(api);
   for (;;) {
     try {
-      if (Date.now() - lastScan > cfg.scanSeconds * 1000) {
+      if (!CLOUD && Date.now() - lastScan > cfg.scanSeconds * 1000) {
         lastScan = Date.now();
         const list = await scan(api, cfg).catch((e) => { log("inventaire des rushes :", e.message); return []; });
         if (list.length) log(`${list.length} rush(es) dans ${cfg.rushesDir}`);
       }
       // La liste des morceaux part avec la demande quand elle a changé (et une fois au démarrage) : la page les propose par nom.
       let tracks;
-      try { const now = listTracks(cfg).slice(0, 200); if (now.join("\n") !== sentTracks || Date.now() - sentAt > 600_000) tracks = now; } catch { /* dossier illisible : la page garde sa liste */ }
+      if (!CLOUD) try { const now = listTracks(cfg).slice(0, 200); if (now.join("\n") !== sentTracks || Date.now() - sentAt > 600_000) tracks = now; } catch { /* dossier illisible : la page garde sa liste */ }
       // Les plans du dossier B-roll (avec une petite image) partent de même quand ils ont changé : la page les propose.
       let brolls, brollKey;
-      try {
+      if (!CLOUD) try {
         const { list } = await macBrollList(cfg);
         brollKey = createHash("sha1").update(JSON.stringify(list.map((x) => [x.name, x.thumb || "", x.dur]))).digest("hex");
         if (brollKey !== sentBroll || Date.now() - brollAt > 600_000) brolls = list;
@@ -312,7 +312,10 @@ async function loop() {
         if (argv.has("--once")) return;
         continue;
       }
-    } catch (e) { log("erreur :", e.message); }
+    } catch (e) {
+      log("erreur :", CLOUD && e.status === 404 ? "ce site ne connaît pas encore le worker cloud (METRI-66) : nouvel essai dans 5 min" : e.message);
+      if (CLOUD && e.status === 404 && !argv.has("--once")) await sleep(300_000);
+    }
     if (argv.has("--once")) return;
     await sleep(cfg.pollSeconds * 1000);
   }
