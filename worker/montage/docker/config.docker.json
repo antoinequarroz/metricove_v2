@@ -1,0 +1,17 @@
+{
+  "metricoveUrl": "https://metricove.postmelo.ch",
+  "apiTokenFile": "/run/secrets/metricove",
+  "rushesDir": "/data/rushes",
+  "workDir": "/data/travail",
+  "whisper": { "model": "/data/modeles/ggml-large-v3-turbo.bin" },
+  "claude": { "bin": "/data/outils/claude/node_modules/.bin/claude" },
+  "musicDir": "/data/musique",
+  "brollDir": "/data/broll",
+  "brollCache": "/data/broll-cache",
+  "libraryCache": "/data/bibliotheque-cache",
+  "voiceCache": "/data/voix-cache",
+  "deepFilter": "",
+  "gsapFile": "/data/outils/gsap/package/dist/gsap.min.js",
+  "gsapDir": "/data/outils/gsap/package/dist",
+  "fontsDir": "/data/polices"
+}

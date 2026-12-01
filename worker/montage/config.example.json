@@ -16,6 +16,7 @@
   },
   "claude": {
     "bin": "~/.local/bin/claude",
+    "auth": "auto",
     "model": "",
     "effort": ""
   },
