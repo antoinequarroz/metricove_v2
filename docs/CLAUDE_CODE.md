@@ -63,7 +63,8 @@ rsync -av out/teaser.json out/teaser.mp4 antoine-vps:/home/antoine/metricove-inb
 | `caption` | Texte du post |
 | `accounts` | Un id de compte, un `@handle`, ou un réseau (`instagram`, `facebook`, `x`, `linkedin`, `youtube`) pour tous ses comptes |
 | `scheduledAt` | Date ISO. Avec des comptes, le post est **programmé**. Sans date, il est créé en **brouillon** pour demain à 18h |
-| `status` | `draft` pour forcer un brouillon, même avec une date |
+| `status` | `draft` pour que le post attende la validation d'Antoine (page « À valider »), même avec une date |
+| `preparedBy` | Qui a préparé le post, en clair (« Autopilote LivreMatch »), affiché dans « À valider » |
 | `format` | `"story"` pour une story Instagram ou Facebook (photo, ou vidéo de 60 secondes au plus). Absent : publication dans le fil (Reel pour une vidéo, post photo pour une photo) |
 | `youtube` | `{ "title": "...", "format": "video" \| "short", "privacy": "public" \| "unlisted" \| "private" }` |
 
@@ -78,5 +79,5 @@ Si `youtube` est absent mais qu'une chaîne YouTube est choisie, Metricove chois
 Quand une vidéo est finie, envoie-la à Metricove :
 curl -X POST "$METRICOVE_URL/api/media" -H "Authorization: Bearer $METRICOVE_TOKEN" \
   -F "file=@<chemin>.mp4" -F 'post={"title":"…","caption":"…","accounts":["instagram","youtube"]}'
-Sans date, le post est créé en brouillon : Antoine le relit dans le calendrier avant de le programmer.
+Sans date, le post arrive **à valider** : Antoine le relit dans la page « À valider » et le valide d'un clic, ou demande une correction à Claude.
 ```

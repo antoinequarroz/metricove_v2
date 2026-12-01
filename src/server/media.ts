@@ -39,7 +39,9 @@ export type VideoMeta = {
   format?: PostFormat;
   /** ISO date. With accounts, the post is scheduled. Otherwise it is a draft. */
   scheduledAt?: string;
-  status?: "draft" | "scheduled";
+  status?: "draft" | "review" | "scheduled";
+  /** Who prepared the post, in words ("Autopilote LivreMatch"…). */
+  preparedBy?: string;
   youtube?: Partial<YouTubeOptions>;
   source?: MediaSource;
 };
@@ -157,8 +159,10 @@ function createPost(media: Media, meta: VideoMeta): Post {
     mediaId: media.id,
     format,
     scheduledAt: (valid ? when : setHours(startOfDay(addDays(new Date(), 1)), 18)).toISOString(),
-    status: scheduled ? "scheduled" : "draft",
+    // Sent by an agent: it waits for Antoine's validation rather than sitting among his drafts.
+    status: scheduled ? "scheduled" : "review",
     origin: media.source === "hermes" ? "hermes" : "claude-code",
+    preparedBy: typeof meta.preparedBy === "string" && meta.preparedBy.trim() ? meta.preparedBy.trim().slice(0, 80) : undefined,
     youtube: meta.youtube && media.kind === "video"
       ? {
           title: (meta.youtube.title || media.title).slice(0, 100),

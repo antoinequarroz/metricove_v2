@@ -181,6 +181,7 @@ export function MediaThumb({
 
 export const STATUS_META: Record<PostStatus, { label: string; dot: string; text: string }> = {
   draft: { label: "Brouillon", dot: "bg-ink-3", text: "text-ink-2" },
+  review: { label: "À valider", dot: "bg-review", text: "text-review" },
   scheduled: { label: "Programmé", dot: "bg-accent", text: "text-accent" },
   publishing: { label: "Publication…", dot: "bg-accent animate-pulse", text: "text-accent" },
   published: { label: "Publié", dot: "bg-ok", text: "text-ok" },

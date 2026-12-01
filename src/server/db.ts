@@ -114,6 +114,14 @@ export function db() {
   if (!cols.includes("format")) conn.exec("alter table posts add column format text");
   // Carousels: every media of the post, in order, as JSON.
   if (!cols.includes("media_ids")) conn.exec("alter table posts add column media_ids text");
+  // Posts prepared by an agent wait for validation ("review"). The agents' drafts made before this status
+  // existed are exactly that: they move once, when the columns arrive.
+  if (!cols.includes("prepared_by")) {
+    conn.exec("alter table posts add column prepared_by text");
+    conn.exec("alter table posts add column created_at text");
+    conn.exec("alter table posts add column review text");
+    conn.exec("update posts set status = 'review' where status = 'draft' and origin != 'manual'");
+  }
   globalForDb.__metricoveDb = conn;
   maybeSeed(conn);
   return conn;
@@ -300,6 +308,9 @@ type PostRow = {
   youtube: string | null;
   format?: string | null;
   media_ids?: string | null;
+  prepared_by?: string | null;
+  created_at?: string | null;
+  review?: string | null;
 };
 
 const toPost = (r: PostRow): Post => ({
@@ -315,6 +326,9 @@ const toPost = (r: PostRow): Post => ({
   results: r.results ? JSON.parse(r.results) : undefined,
   error: r.error ?? undefined,
   youtube: r.youtube ? JSON.parse(r.youtube) : undefined,
+  preparedBy: r.prepared_by ?? undefined,
+  createdAt: r.created_at ?? undefined,
+  review: r.review ? JSON.parse(r.review) : undefined,
 });
 
 export function listPosts(): Post[] {
@@ -329,11 +343,12 @@ export function getPost(id: string): Post | undefined {
 export function savePost(p: Post) {
   db()
     .prepare(
-      `insert into posts (id, account_ids, caption, media_id, media_ids, scheduled_at, status, origin, results, error, youtube, format, updated_at)
-       values (@id, @accountIds, @caption, @mediaId, @mediaIds, @scheduledAt, @status, @origin, @results, @error, @youtube, @format, @now)
+      `insert into posts (id, account_ids, caption, media_id, media_ids, scheduled_at, status, origin, results, error, youtube, format, prepared_by, created_at, review, updated_at)
+       values (@id, @accountIds, @caption, @mediaId, @mediaIds, @scheduledAt, @status, @origin, @results, @error, @youtube, @format, @preparedBy, @createdAt, @review, @now)
        on conflict(id) do update set account_ids=excluded.account_ids, caption=excluded.caption, media_id=excluded.media_id, media_ids=excluded.media_ids,
          scheduled_at=excluded.scheduled_at, status=excluded.status, origin=excluded.origin, results=excluded.results,
-         error=excluded.error, youtube=excluded.youtube, format=excluded.format, updated_at=excluded.updated_at`,
+         error=excluded.error, youtube=excluded.youtube, format=excluded.format, prepared_by=excluded.prepared_by,
+         created_at=coalesce(posts.created_at, excluded.created_at), review=excluded.review, updated_at=excluded.updated_at`,
     )
     .run({
       ...p,
@@ -345,6 +360,9 @@ export function savePost(p: Post) {
       error: p.error ?? null,
       youtube: p.youtube ? JSON.stringify(p.youtube) : null,
       format: p.format === "story" ? "story" : null,
+      preparedBy: p.preparedBy ?? null,
+      createdAt: p.createdAt ?? new Date().toISOString(),
+      review: p.review && (p.review.notes.length || p.review.versions.length) ? JSON.stringify(p.review) : null,
       now: new Date().toISOString(),
     });
 }

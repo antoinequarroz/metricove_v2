@@ -20,7 +20,7 @@ const TIME_ZONE = process.env.APP_TIMEZONE || "Europe/Zurich";
 const dayOf = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
 const localTime = (iso: string) => new Intl.DateTimeFormat("fr-CH", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 
-const STATUSES: PostStatus[] = ["draft", "scheduled", "publishing", "published", "failed"];
+const STATUSES: PostStatus[] = ["draft", "review", "scheduled", "publishing", "published", "failed"];
 const NETWORKS = ["instagram", "facebook", "x", "linkedin", "youtube", "tiktok"];
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -88,6 +88,7 @@ function showPost(p: Post, c: Ctx, full = false) {
     caption: full || p.caption.length <= 280 ? p.caption : `${p.caption.slice(0, 280)}…`,
     media: mediaIds.map((id) => mediaSummary(c.media.get(id), id)),
     origin: p.origin,
+    ...(p.preparedBy ? { preparedBy: p.preparedBy } : {}),
     ...(p.youtube ? { youtube: p.youtube } : {}),
     ...(p.error ? { error: p.error } : {}),
     ...(failed.length ? { failedOn: failed.map(([id, r]) => ({ account: accountLabel(c.accounts.get(id), id), error: r.error })) } : {}),
@@ -117,7 +118,7 @@ function filterPosts(args: Args, c: Ctx): Post[] {
 const filterProps = {
   from: { type: "string", description: 'Début, inclus : "AAAA-MM-JJ" (jour local) ou date ISO.' },
   to: { type: "string", description: 'Fin, incluse : "AAAA-MM-JJ" (jour local) ou date ISO.' },
-  status: { type: "string", enum: STATUSES, description: "draft (brouillon), scheduled (programmé), publishing, published (publié), failed (échec)." },
+  status: { type: "string", enum: STATUSES, description: "draft (brouillon), review (à valider : préparé par un agent), scheduled (programmé), publishing, published (publié), failed (échec)." },
   account: { type: "string", description: `Un compte : handle (@livrematch), nom, id, ou un réseau (${NETWORKS.join(", ")}).` },
   project: { type: "string", description: "Un projet (groupe de comptes), par nom ou id." },
   search: { type: "string", description: "Texte cherché dans la légende." },

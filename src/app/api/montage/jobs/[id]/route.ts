@@ -7,6 +7,7 @@ import { addRefImage, createStyle, saveProfile } from "@/server/profiles";
 import { cleanVideoLook, MAX_REF_IMAGES } from "@/lib/profiles";
 import { markSent, notesAsMarks } from "@/server/review-notes";
 import { ingestVideo } from "@/server/media";
+import { applyCaptionRevision, failCaptionRevision } from "@/server/post-review";
 import { cleanEdl, cleanMarks, cleanReel, deleteJob, dropPreviews, EMPTY_EDL, getJob, addVersion, pageJob, previewPath, queue, release, reportRun, restoreReel, saveJob, staleWrite, touchJob, touchWorker, workerStatus } from "@/server/montage";
 import fs from "node:fs";
 import { cleanCharteResult, cleanPlanResult, cleanStrategyResult } from "@/lib/strategy";
@@ -232,6 +233,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
       restoreReel(job);
       return NextResponse.json({ job: pageJob(release(job, "review")) });
     }
+    if (job.kind === "caption") failCaptionRevision(job);
     return NextResponse.json({ job: pageJob(release(job, "failed")) });
   }
   if (b.status === "done" && job.kind === "script") {
@@ -246,7 +248,10 @@ export async function PATCH(req: Request, { params }: Ctx) {
     const text = (b.caption ?? "").trim().slice(0, 5000);
     if (!text) return NextResponse.json({ error: "Description vide" }, { status: 400 });
     job.caption.result = { caption: text, youtubeTitle: b.youtubeTitle?.trim().slice(0, 100) || undefined };
-    return NextResponse.json({ job: pageJob(release(job, "done")) });
+    const done = release(job, "done");
+    // A request made on a post waiting for validation: the post takes the new caption now.
+    applyCaptionRevision(done);
+    return NextResponse.json({ job: pageJob(done) });
   }
   if (b.status === "done" && job.kind === "post" && job.post) {
     const caption = typeof b.post?.caption === "string" ? b.post.caption.trim().slice(0, 5000) : "";

@@ -65,6 +65,7 @@ function CalendarHeader() {
   const stats = [
     { label: "programmés cette semaine", value: posts.filter((p) => p.status === "scheduled" && new Date(p.scheduledAt) >= weekStart && new Date(p.scheduledAt) <= weekEnd).length },
     { label: "publiés ce mois", value: posts.filter((p) => p.status === "published" && isSameMonth(new Date(p.scheduledAt), now)).length },
+    { label: "à valider", value: posts.filter((p) => p.status === "review").length },
     { label: "brouillons", value: posts.filter((p) => p.status === "draft").length },
     { label: "échecs", value: posts.filter((p) => p.status === "failed").length, danger: true },
   ];
@@ -450,6 +451,7 @@ function PostChip({ post }: { post: Post }) {
         "group/chip relative flex w-full shrink-0 items-center gap-1.5 overflow-hidden rounded-md border border-line bg-surface py-1 pr-1.5 pl-2 text-left shadow-[0_1px_1px_rgba(0,0,0,0.04)] outline-none hover:border-line-strong focus-visible:ring-2 focus-visible:ring-accent/40",
         isDragging ? "z-50 cursor-grabbing shadow-card ring-1 ring-accent/40" : "transition-[border-color,box-shadow] duration-150",
         post.status === "draft" && "border-dashed bg-surface/60",
+        post.status === "review" && "border-dashed border-review/40 bg-review-soft",
       )}
     >
       <span className={cn("absolute inset-y-1 left-0.5 w-[3px] rounded-full", STATUS_META[post.status].dot)} />
@@ -545,6 +547,7 @@ function WeekView() {
                     className={cn(
                       "press absolute inset-x-1 z-[6] flex gap-1.5 overflow-hidden rounded-lg border border-line-strong bg-surface p-1.5 text-left shadow-card hover:border-ink/25",
                       p.status === "draft" && "border-dashed",
+                      p.status === "review" && "border-dashed border-review/40 bg-review-soft",
                     )}
                     style={{ top: top + 2, height: HOUR_PX * 1.25 }}
                   >
