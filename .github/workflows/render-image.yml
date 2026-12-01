@@ -1,0 +1,47 @@
+# Machine de rendu (METRI-65) : construit l'image du worker de montage sur GitHub, puis l'essaie dans le runner
+# (préparation du reel vidéo et rendu du reel de test deux fois, sans Claude ni Metricove). Le VPS ne fait que la charger.
+name: Image machine de rendu
+
+on:
+  push:
+    branches: [main, "claude/metri-65-*"]
+    paths: ["worker/montage/**", ".github/workflows/render-image.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Construire l'image
+        uses: docker/build-push-action@v6
+        with:
+          context: worker/montage
+          platforms: linux/amd64
+          tags: metricove-render:latest
+          outputs: type=docker,dest=/tmp/metricove-render.tar
+      - name: Charger l'image
+        run: docker load -i /tmp/metricove-render.tar && docker image ls metricove-render
+      - name: Vérification des outils
+        run: docker run --rm metricove-render:latest --check || true
+      - name: Essai du rendu (limites du VPS : 3 Go, 2 cœurs)
+        run: |
+          docker volume create essai
+          docker run --rm --memory 3g --memory-swap 3g --cpus 2 -v essai:/data metricove-render:latest essai
+          mkdir -p essai && chmod 777 essai
+          docker run --rm -v essai:/data -v "$PWD/essai:/out" --entrypoint sh metricove-render:latest -c 'cp /data/essai/sheet.jpg /data/essai/summary.json /out/ && ffmpeg -v error -i /data/essai/signature-livrematch.mp4 -c:v libx264 -crf 23 -preset veryfast -c:a aac /out/essai.mp4'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: essai-rendu
+          path: essai
+          retention-days: 7
+      - name: Compresser
+        run: gzip -6 /tmp/metricove-render.tar && ls -lh /tmp/metricove-render.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: metricove-render-image
+          path: /tmp/metricove-render.tar.gz
+          compression-level: 0
+          retention-days: 7

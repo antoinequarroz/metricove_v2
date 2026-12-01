@@ -1,0 +1,29 @@
+# Machine de rendu de Metricove (METRI-65) sur le VPS, à côté du site : bridée pour ne jamais le gêner.
+# 3 Go de mémoire au plus (sans swap), 2 cœurs, priorité basse, une vidéo à la fois (un seul worker).
+# Secrets dans ~/metricove-render.env (à côté du dossier metricove-v2) (jamais dans le dépôt) :
+#   METRICOVE_API_TOKEN=…            le jeton API de Metricove
+#   MONTAGE_CLAUDE_AUTH=account      ou apikey
+#   CLAUDE_CODE_OAUTH_TOKEN=…        mode account : le jeton de « claude setup-token »
+#   ANTHROPIC_API_KEY=…              mode apikey seulement
+services:
+  render:
+    image: metricove-render:latest
+    container_name: metricove-render
+    # Pas de redémarrage tout seul tant que la boucle attend la file commune Mac + cloud (METRI-66).
+    restart: "no"
+    env_file: ../../metricove-render.env
+    environment:
+      METRICOVE_URL: https://metricove.postmelo.ch
+      MONTAGE_WORKER_NAME: cloud
+    volumes:
+      - render-data:/data
+    mem_limit: 3g
+    memswap_limit: 3g
+    cpus: 2
+    cpu_shares: 256
+    pids_limit: 512
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+volumes:
+  render-data:

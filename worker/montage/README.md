@@ -117,3 +117,41 @@ MONTAGE_CONFIG=/chemin/config.test.json METRICOVE_API_TOKEN=test-token node mont
 Sans modèle Whisper, un fichier `<rush>.words.json` posé à côté du rush (`[{ "t0", "t1", "w" }]`) remplace la transcription.
 
 Le faux serveur sait aussi jouer une modification manuelle (`EDIT='{"audio":…,"captions":…,"exports":["1:1"]}'`), une note dessinée (`MARK=/chemin/image.jpg`) et un style de projet (`STYLE='{…}'`) : voir l'en-tête de `test/mock-server.mjs`.
+
+## Machine de rendu (cloud, worker 0.23.0)
+
+Le même worker tourne sous Linux x86_64 dans un conteneur (METRI-65) : `worker/montage/Dockerfile`, construit par GitHub
+Actions (`.github/workflows/render-image.yml`, artefacts `metricove-render-image` et `essai-rendu`), jamais sur le VPS.
+
+Ce qui change hors du Mac :
+- **Encodeur** : `libx264` (préréglage `veryfast`, même débit) au lieu de VideoToolbox. `MONTAGE_ENCODER` force l'un ou l'autre.
+- **Visages** : `lib/faces.py` (OpenCV, détecteur de Haar) au lieu de `faces.swift` (Vision). Même sortie.
+- **Nom** : `MONTAGE_WORKER_NAME=cloud`. Un worker qui n'est pas « mac » n'envoie ni rushes, ni musique, ni B-roll de
+  dossier, et ne déclare pas les rushes qu'il rapatrie : la liste du Mac reste la sienne.
+- **Boucle** : refusée tant que la file commune Mac + cloud (METRI-66) n'existe pas, car la machine prendrait aussi les
+  montages dont les rushes sont sur le Mac. `MONTAGE_CLOUD_LOOP=1` la force.
+- **DeepFilterNet** : absent (débruitage ffmpeg). **Whisper** : `node montage.mjs --setup` télécharge le modèle dans `/data`.
+
+### Connexion de Claude
+
+`MONTAGE_CLAUDE_AUTH` (ou `claude.auth` dans config.json) :
+- `account` (par défaut) : l'abonnement. Sur le Mac, sa connexion ; dans le cloud, le jeton de `claude setup-token`
+  (valable un an) dans `CLAUDE_CODE_OAUTH_TOKEN`.
+- `apikey` : `ANTHROPIC_API_KEY`, payé à l'usage.
+
+Claude Code prend toujours la clé API quand elle est présente : le worker retire de son environnement (et de celui de ses
+enfants) la variable de l'autre mode, pour qu'un seul serve. `--check` dit lequel est utilisé, jamais le secret.
+
+### Sur le VPS
+
+`deploy/compose.render.yml` : 3 Go de mémoire au plus (sans swap), 2 cœurs, priorité basse, un seul worker. Les secrets
+sont dans `~/metricove-render.env`, à côté du dossier `metricove-v2`. Commandes du conteneur (`/app/docker/entrypoint.sh`) :
+
+```bash
+docker compose -p metricove-render -f compose.render.yml run --rm render essai        # reel de test rendu deux fois, sans Claude ni Metricove
+docker compose -p metricove-render -f compose.render.yml run --rm render --check      # outils, Claude, connexion
+docker compose -p metricove-render -f compose.render.yml run --rm render --setup      # modèle Whisper (1,6 Go)
+```
+
+Mesuré dans un conteneur Linux à 4 cœurs : 139 ms par image pour la vidéo de mesure, 151 ms pour le reel Signature de
+LivreMatch (26,5 s, 795 images, environ 2 min), deux rendus identiques image par image.

@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { loadConfig, log, sleep, run, freeGb, ensureDir, home, HERE } from "./lib/util.mjs";
+import { loadConfig, log, sleep, run, freeGb, ensureDir, home, HERE, claudeAuthLabel } from "./lib/util.mjs";
 import { Api } from "./lib/api.mjs";
 import { scan } from "./lib/rushes.mjs";
 import { handle, sweepRuns } from "./lib/jobs.mjs";
@@ -25,7 +25,7 @@ import { stagePage } from "./lib/reel/stage.mjs";
 import { speedOf, learnStats, readStats, statsFile } from "./lib/reel/progress.mjs";
 import { FPS, GSAP } from "./lib/reel/vocab.mjs";
 
-const VERSION = "0.22.0";
+const VERSION = "0.23.0";
 const argv = new Set(process.argv.slice(2));
 const cfg = loadConfig();
 const CONFIG_FILE = process.env.MONTAGE_CONFIG || join(HERE, "config.json");
@@ -34,13 +34,18 @@ const FIXTURES = join(HERE, "test", "fixtures", "reel");
 async function check() {
   const ok = (b, m) => console.log(`${b ? "✔" : "✘"} ${m}`);
   const warn = (m) => console.log(`! ${m}`);
-  for (const [bin, args] of [["ffmpeg", ["-version"]], ["ffprobe", ["-version"]], [cfg.whisper.bin, ["--help"]], ["swift", ["--version"]], [cfg.claude.bin, ["--version"]], ["npx", ["--version"]]]) {
+  console.log(`worker ${VERSION} « ${cfg.workerName || "mac"} » sur ${process.platform}/${process.arch}${cfg.cloud ? " (machine de rendu : ni rushes, ni dossiers du Mac)" : ""}`);
+  // Visages : Vision (swift) sur le Mac, OpenCV (python3 lib/faces.py) ailleurs.
+  const faces = process.platform === "darwin" ? ["swift", ["--version"]] : ["python3", ["-c", "import cv2"]];
+  for (const [bin, args] of [["ffmpeg", ["-version"]], ["ffprobe", ["-version"]], [cfg.whisper.bin, ["--help"]], faces, [cfg.claude.bin, ["--version"]], ["npx", ["--version"]]]) {
     // npx comme le worker le lance (hf-cli : le dossier du Node du worker en tête du PATH).
     ok(await run(bin, args, bin === "npx" ? { env: { PATH: HF.toolPath() } } : {}).then(() => true, () => false), bin);
   }
   ok(existsSync(cfg.whisper.model), `modèle Whisper ${cfg.whisper.model}`);
   ok(freeGb(cfg.workDir) >= cfg.minFreeGb, `disque : ${freeGb(cfg.workDir).toFixed(1)} Go libres (minimum ${cfg.minFreeGb})`);
   ok(!!cfg.apiToken, "jeton API");
+  const auth = claudeAuthLabel(cfg);
+  ok(!!auth, auth ? `Claude : ${auth}` : cfg.claude.auth === "apikey" ? "Claude : mode clé API, mais ANTHROPIC_API_KEY est vide" : "Claude : mode compte, mais CLAUDE_CODE_OAUTH_TOKEN est vide (lance « claude setup-token » et pose le jeton)");
   const r = await fetch(cfg.metricoveUrl + "/login").then((x) => x.status, (e) => e.message);
   ok(r === 200, `Metricove ${cfg.metricoveUrl} (${r})`);
 
@@ -193,7 +198,8 @@ async function setupReel() {
 
   // 5. Claude en mode restreint.
   const f = await claudeFlags(cfg, { refresh: true });
-  if (!f.found) log("✘ claude introuvable : vérifie claude.bin dans config.json.");
+  if (!claudeAuthLabel(cfg)) log(`! Claude n'est pas encore connecté (mode ${cfg.claude.auth === "apikey" ? "clé API : ANTHROPIC_API_KEY" : "compte : CLAUDE_CODE_OAUTH_TOKEN"} vide) : test de Claude sauté, relance --setup-reel une fois connecté.`);
+  else if (!f.found) log("✘ claude introuvable : vérifie claude.bin dans config.json.");
   else if (!f.ok && f.missing.length) log(`! Claude Code est trop ancien (manque ${f.missing.join(", ")}) : les vidéos s'écriront sans relecture en images. Mets-le à jour.`);
   else {
     try {
@@ -268,11 +274,16 @@ function isWorker(pid) {
 }
 
 async function loop() {
+  // Machine de rendu du cloud : tant que la file ne sait pas qui fait quoi (METRI-66), elle prendrait aussi les montages
+  // dont les rushes sont sur le Mac, et les ferait échouer. Elle ne tourne en boucle que si on le demande exprès.
+  if (cfg.cloud && process.env.MONTAGE_CLOUD_LOOP !== "1") {
+    throw new Error(`worker « ${cfg.workerName} » : la boucle de la machine de rendu attend la file commune Mac + cloud (METRI-66). Pour l'instant : --check, --setup-reel ou essai (README, « Machine de rendu »). MONTAGE_CLOUD_LOOP=1 la force.`);
+  }
   takeLock();
   // Verrou pris : aucun autre worker ne tourne, les dossiers de passages vidéo qui restent sont des restes d'un arrêt.
   sweepRuns(cfg);
   const api = new Api(cfg, { dryRun: argv.has("--dry-run") });
-  log(`worker de montage ${VERSION} → ${cfg.metricoveUrl}${api.dryRun ? " (essai à blanc)" : ""}`);
+  log(`worker de montage ${VERSION} « ${api.workerName} » → ${cfg.metricoveUrl}${api.dryRun ? " (essai à blanc)" : ""}, Claude : ${cfg.claude.auth === "apikey" ? "clé API" : "compte"}`);
   let lastScan = 0;
   let sentTracks = null, sentAt = 0;
   let sentBroll = null, brollAt = 0;
@@ -280,17 +291,17 @@ async function loop() {
   setStageApi(api);
   for (;;) {
     try {
-      if (Date.now() - lastScan > cfg.scanSeconds * 1000) {
+      if (!cfg.cloud && Date.now() - lastScan > cfg.scanSeconds * 1000) {
         lastScan = Date.now();
         const list = await scan(api, cfg).catch((e) => { log("inventaire des rushes :", e.message); return []; });
         if (list.length) log(`${list.length} rush(es) dans ${cfg.rushesDir}`);
       }
       // La liste des morceaux part avec la demande quand elle a changé (et une fois au démarrage) : la page les propose par nom.
       let tracks;
-      try { const now = listTracks(cfg).slice(0, 200); if (now.join("\n") !== sentTracks || Date.now() - sentAt > 600_000) tracks = now; } catch { /* dossier illisible : la page garde sa liste */ }
+      if (!cfg.cloud) try { const now = listTracks(cfg).slice(0, 200); if (now.join("\n") !== sentTracks || Date.now() - sentAt > 600_000) tracks = now; } catch { /* dossier illisible : la page garde sa liste */ }
       // Les plans du dossier B-roll (avec une petite image) partent de même quand ils ont changé : la page les propose.
       let brolls, brollKey;
-      try {
+      if (!cfg.cloud) try {
         const { list } = await macBrollList(cfg);
         brollKey = createHash("sha1").update(JSON.stringify(list.map((x) => [x.name, x.thumb || "", x.dur]))).digest("hex");
         if (brollKey !== sentBroll || Date.now() - brollAt > 600_000) brolls = list;

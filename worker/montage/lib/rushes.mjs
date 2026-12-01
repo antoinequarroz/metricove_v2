@@ -74,7 +74,9 @@ export async function localRushes(api, cfg, rushes) {
     map[r.id] = dest;
     fetched.push({ path: dest, from: r.id });
   }
-  if (fetched.length) {
+  // Machine de rendu du cloud : elle ne déclare pas ses fichiers comme rushes du Mac (la liste du Mac serait remplacée)
+  // et ne libère rien : le rush reste « upload » sur le serveur. La file commune Mac + cloud est METRI-66.
+  if (fetched.length && !cfg.cloud) {
     await scan(api, cfg, fetched);
     for (const f of fetched) await api.freeRush(f.from).catch((e) => log("libération VPS échouée :", e.message));
   }

@@ -14,14 +14,19 @@ import { brollFile, hasAudio } from "./broll.mjs";
 import { cleanTexts } from "./texts.mjs";
 import { faceLayers, stageFiles, sfxFile, animsFor, STAGE_KINDS } from "./stage.mjs";
 
-// Encodeur vidéo : celui du Mac. MONTAGE_ENCODER=libx264 pour essayer le rendu sur une autre machine.
-const ENCODER = process.env.MONTAGE_ENCODER || "h264_videotoolbox";
+// Encodeur vidéo : la puce du Mac (VideoToolbox) sur macOS, x264 ailleurs (Linux, machine de rendu du cloud).
+// MONTAGE_ENCODER force l'un ou l'autre.
+export const ENCODER = process.env.MONTAGE_ENCODER || (process.platform === "darwin" ? "h264_videotoolbox" : "libx264");
+/** Arguments de l'encodeur vidéo pour un débit donné. x264 : préréglage rapide, le débit reste celui du Mac. */
+export const encodeArgs = (vbit, enc = ENCODER) => ["-c:v", enc, ...(enc === "libx264" ? ["-preset", "veryfast", "-pix_fmt", "yuv420p"] : []), "-b:v", vbit];
 
 export { timeline } from "./edl.mjs";
 
 const FPS = 30;
 const SIZES = { "9:16": [1080, 1920], "4:5": [1080, 1350], "1:1": [1080, 1080], "16:9": [1920, 1080] };
-const FACES = join(dirname(fileURLToPath(import.meta.url)), "faces.swift");
+// Détection des visages : Vision (Swift) sur le Mac, OpenCV (Python) ailleurs. Même sortie, une ligne JSON par image.
+const FACES = join(dirname(fileURLToPath(import.meta.url)), process.platform === "darwin" ? "faces.swift" : "faces.py");
+const FACES_CMD = process.platform === "darwin" ? "swift" : "python3";
 
 export function sizeFor(format, quality) {
   const [w, h] = SIZES[format] || SIZES["9:16"];
@@ -39,7 +44,7 @@ async function detectFaces(plan, rushPaths, dir) {
   }
   const out = {};
   if (files.length) {
-    const txt = await run("swift", [FACES, ...files]).catch((e) => { log("détection des visages indisponible :", e.message); return ""; });
+    const txt = await run(FACES_CMD, [FACES, ...files]).catch((e) => { log("détection des visages indisponible :", e.message); return ""; });
     for (const line of txt.split("\n").filter(Boolean)) {
       const j = JSON.parse(line);
       if (j.cx != null) out[Number(j.file.split("/").pop().split(".")[0])] = { cx: j.cx, cy: j.cy, h: j.h };
@@ -147,7 +152,7 @@ async function renderPart(s, rush, src, vf, vbit, out) {
   if (src.hasAudio) args.push("-ss", String(s.in), "-t", String(round(len + 0.05)), "-i", rush);
   else args.push("-f", "lavfi", "-t", String(s.oDur), "-i", "anullsrc=r=48000:cl=stereo");
   args.push("-filter_complex", fc.join(";"), "-map", "[v]", "-map", src.hasAudio ? "[ca]" : "1:a:0");
-  await run("ffmpeg", [...args, "-c:v", ENCODER, "-b:v", vbit, "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", "-shortest", out]);
+  await run("ffmpeg", [...args, ...encodeArgs(vbit), "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", "-shortest", out]);
 }
 
 /**
@@ -215,7 +220,7 @@ export async function renderEdl(cfg, { edl, rushPaths, theme, quality, dir, styl
     const p = join(dir, "part999.mov");
     await run("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=${theme.dark.replace("#", "0x")}:s=${W}x${H}:r=${FPS}:d=${endSec}`,
       "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", String(endSec), "-vf", "format=yuv420p,setsar=1",
-      "-c:v", ENCODER, "-b:v", vbit, "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", p]);
+      ...encodeArgs(vbit), "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", p]);
     parts.push(p);
   }
   writeFileSync(join(dir, "parts.txt"), parts.map((p) => `file '${p}'`).join("\n"));
@@ -303,7 +308,7 @@ export async function renderEdl(cfg, { edl, rushPaths, theme, quality, dir, styl
   if (mixed.length) chain.push(`[1:a]aresample=48000,aformat=channel_layouts=stereo[vx];[vx]${mixed.map((x) => `[${x}]`).join("")}amix=inputs=${mixed.length + 1}:normalize=0:duration=first,alimiter=limit=0.95:level=0[a]`);
   const fc = chain.join(";");
   await run("ffmpeg", ["-v", "error", "-y", ...inputs, "-filter_complex", fc, "-map", "[v]", "-map", mixed.length ? "[a]" : "1:a",
-    "-c:v", ENCODER, "-b:v", vbit, "-c:a", "aac", "-b:a", final ? "192k" : "128k", "-ar", "48000", "-shortest", "-movflags", "+faststart", out]);
+    ...encodeArgs(vbit), "-c:a", "aac", "-b:a", final ? "192k" : "128k", "-ar", "48000", "-shortest", "-movflags", "+faststart", out]);
   const cover = join(dir, final ? "couverture.jpg" : "apercu.jpg");
   await run("ffmpeg", ["-v", "error", "-y", "-ss", String(Math.min(titleUntil * 0.6, total / 2)), "-i", out, "-frames:v", "1", "-q:v", "3", cover]).catch(() => {});
   writeFileSync(join(dir, "sous-titres.srt"), srt(words));

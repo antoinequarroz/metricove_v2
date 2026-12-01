@@ -25,6 +25,7 @@ export class Api {
     this.base = cfg.metricoveUrl.replace(/\/$/, "");
     this.token = cfg.apiToken;
     this.dryRun = dryRun;
+    this.workerName = cfg.workerName || "mac";
     if (!this.token) throw new Error("Jeton API introuvable : mettez API_TOKEN=… dans apiTokenFile, ou METRICOVE_API_TOKEN.");
   }
 
@@ -80,7 +81,7 @@ export class Api {
   }
 
   /** `speed` : { frameMs, writeS } appris par le Mac (reel vidéo) ; le site en tire « prête dans environ 5 min ». */
-  claim(version, tracks, brolls, speed) { return this.req("POST", "/api/montage/worker/claim", { json: { worker: "mac", version, ...(tracks ? { tracks } : {}), ...(brolls ? { brolls } : {}), ...(speed ? { speed } : {}) } }); }
+  claim(version, tracks, brolls, speed) { return this.req("POST", "/api/montage/worker/claim", { json: { worker: this.workerName, version, ...(tracks ? { tracks } : {}), ...(brolls ? { brolls } : {}), ...(speed ? { speed } : {}) } }); }
   patch(id, data) { return this.req("PATCH", `/api/montage/jobs/${id}`, { json: data }); }
   /** Étape et avancement ; `extra` = champs du reel vidéo (phase, phases, eta, frames, beats, done), ignorés par un ancien serveur. */
   step(id, step, progress, extra = {}) { return this.patch(id, { step, progress, ...extra }).catch((e) => log("étape non envoyée :", e.message)); }

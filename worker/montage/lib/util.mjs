@@ -28,7 +28,33 @@ export function loadConfig(path = process.env.MONTAGE_CONFIG || join(HERE, "conf
   cfg.claude.bin = home(cfg.claude.bin);
   cfg.apiToken = process.env.METRICOVE_API_TOKEN || readToken(cfg.apiTokenFile);
   if (process.env.METRICOVE_URL) cfg.metricoveUrl = process.env.METRICOVE_URL;
+  if (process.env.MONTAGE_WORKER_NAME) cfg.workerName = process.env.MONTAGE_WORKER_NAME.slice(0, 40);
+  // Un worker qui n'est pas le Mac (machine de rendu du cloud) n'envoie ni rushes, ni musique, ni B-roll de dossier.
+  cfg.cloud = !!cfg.workerName && cfg.workerName !== "mac";
+  cfg.claude.auth = claudeAuth(cfg);
   return cfg;
+}
+
+/**
+ * Comment Claude Code se connecte : « account » (l'abonnement d'Antoine : la connexion du Mac, ou dans le cloud le jeton
+ * de `claude setup-token` en CLAUDE_CODE_OAUTH_TOKEN) ou « apikey » (ANTHROPIC_API_KEY, payé à l'usage).
+ * Claude prend toujours la clé API quand elle est là : on retire donc de l'environnement du worker (et de tous ses
+ * enfants) ce qui appartient à l'autre mode, pour qu'un seul serve. MONTAGE_CLAUDE_AUTH ou config.json → claude.auth ;
+ * par défaut « account ».
+ */
+export function claudeAuth(cfg, env = process.env) {
+  const asked = String(env.MONTAGE_CLAUDE_AUTH || cfg.claude?.auth || "account").trim().toLowerCase();
+  const mode = ["apikey", "api", "cle", "clé", "key"].includes(asked) ? "apikey" : "account";
+  if (mode === "account") for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]) delete env[k];
+  else delete env.CLAUDE_CODE_OAUTH_TOKEN;
+  return mode;
+}
+
+/** Ce que --check affiche du mode de connexion de Claude (jamais le secret). */
+export function claudeAuthLabel(cfg, env = process.env) {
+  if (cfg.claude.auth === "apikey") return env.ANTHROPIC_API_KEY ? "clé API (ANTHROPIC_API_KEY)" : "";
+  if (env.CLAUDE_CODE_OAUTH_TOKEN) return "compte Claude (jeton CLAUDE_CODE_OAUTH_TOKEN)";
+  return process.platform === "darwin" ? "compte Claude (connexion de ce Mac)" : "";
 }
 
 /**
