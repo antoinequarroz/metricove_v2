@@ -26,7 +26,7 @@ jobs:
         run: docker load -i /tmp/metricove-render.tar && docker image ls metricove-render
       - name: Vérification des outils
         run: docker run --rm metricove-render:latest --check || true
-      - name: Essai du rendu (limites du VPS : 3 Go, 2 cœurs)
+      - name: "Essai du rendu (limites du VPS : 3 Go, 2 cœurs)"
         run: |
           docker volume create essai
           docker run --rm --memory 3g --memory-swap 3g --cpus 2 -v essai:/data metricove-render:latest essai
