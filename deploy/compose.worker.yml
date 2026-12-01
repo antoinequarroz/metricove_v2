@@ -1,0 +1,30 @@
+# Le worker cloud sur le VPS (METRI-66), bridé pour ne jamais gêner le site : 3 Go sans swap, 2 cœurs, priorité basse.
+#   docker compose -p metricove-worker -f compose.worker.yml up -d
+# Secrets dans ~/metricove-worker.env (chmod 600, jamais dans le dépôt) :
+#   METRICOVE_API_TOKEN=…       le jeton API de Metricove
+#   MONTAGE_CLAUDE_AUTH=account ou api-key
+#   CLAUDE_CODE_OAUTH_TOKEN=…   mode account : le jeton de « claude setup-token »
+#   ANTHROPIC_API_KEY=…         mode api-key seulement
+services:
+  worker:
+    image: metricove-worker:latest
+    container_name: metricove-worker
+    command: travailler
+    restart: on-failure:5
+    env_file: ../../metricove-worker.env
+    environment:
+      METRICOVE_URL: https://metricove.postmelo.ch
+    volumes:
+      - worker-data:/data
+    mem_limit: 3g
+    memswap_limit: 3g
+    cpus: 2
+    cpu_shares: 256
+    pids_limit: 512
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+volumes:
+  worker-data:

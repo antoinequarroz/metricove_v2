@@ -30,6 +30,14 @@ docker run --rm --memory 3g --memory-swap 3g --cpus 2 --cap-drop ALL --security-
 
 Trois rendus, leur durée, puis la mémoire maximale du conteneur. Internet sert à télécharger GSAP et les polices.
 
+Mesuré sur le VPS le 1er décembre 2026 (4 cœurs, limites ci-dessus) : 3 s de vidéo en 67 s, 26,5 s en 553 s, 59,5 s en
+630 s, 1 626 Mo au plus. C'est 5 à 9 fois plus lent que le Mac : `MONTAGE_SLOW` et `reel` (`config.docker.json`) allongent
+les délais du worker, sinon un reel Signature de 60 s serait arrêté avant la fin.
+
+## Lancer sur le VPS
+
+`deploy/compose.worker.yml` (secrets dans `~/metricove-worker.env`, à créer à la main sur le VPS).
+
 ## Commandes
 
 | Commande | Effet |

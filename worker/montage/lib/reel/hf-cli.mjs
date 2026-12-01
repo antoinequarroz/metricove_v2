@@ -8,7 +8,9 @@ import { run, log } from "../util.mjs";
 import { HF_PACKAGE, MOMENT_ID, SAFE } from "./vocab.mjs";
 
 /** Délais par défaut (ms). render : 120 s + maxFrameMs par image, plafonné à 25 min (renderTimeout). */
-export const HF_TIMEOUTS = Object.freeze({ lint: 60_000, check: 180_000, snapshot: 120_000, browser: 300_000 });
+// MONTAGE_SLOW (1 à 5, image Docker : 3) multiplie ces délais : le VPS rend 5 à 9 fois plus lentement que le Mac.
+const SLOW = Math.min(5, Math.max(1, Number(process.env.MONTAGE_SLOW) || 1));
+export const HF_TIMEOUTS = Object.freeze({ lint: 60_000 * SLOW, check: 180_000 * SLOW, snapshot: 120_000 * SLOW, browser: 300_000 });
 
 /** Le script qui lance Chrome sans DNS hors de la boucle locale (écrit par --setup-reel), s'il est là et exécutable. */
 export function offlineBrowser(cfg) {
@@ -254,8 +256,8 @@ export function parseSummary(line) {
   };
 }
 
-/** Délai d'un rendu de `frames` images : 120 s + maxFrameMs par image, plafonné à 25 min. */
-export const renderTimeout = (frames, maxFrameMs = 400) => Math.min(25 * 60_000, 120_000 + Math.max(0, frames) * Math.max(1, maxFrameMs));
+/** Délai d'un rendu de `frames` images : 120 s + maxFrameMs par image, plafonné à 25 min (× MONTAGE_SLOW). */
+export const renderTimeout = (frames, maxFrameMs = 400) => Math.min(25 * 60_000 * SLOW, 120_000 * SLOW + Math.max(0, frames) * Math.max(1, maxFrameMs));
 
 /**
  * `hyperframes render --format mp4 --fps 30 --workers 1 -o <out> .`, SANS --quiet : `onFrame(i, n)` à chaque ligne
