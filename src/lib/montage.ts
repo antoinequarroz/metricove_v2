@@ -1,4 +1,5 @@
 import type { Look } from "./profiles";
+import type { BrandRequest, PlanRequest } from "./strategy";
 /** Shared types for AI video editing. The contract is in docs/MONTAGE.md. */
 
 export type MontageFormat = "9:16" | "4:5" | "1:1" | "16:9";
@@ -90,6 +91,28 @@ export type MontageMark = {
   image?: string;
 };
 
+/**
+ * A review note kept on the server (face-cam review screen): a moment of a version, a few words, a drawing, maybe the
+ * element of the picture it is about. `open` until Antoine marks it resolved; `sentIn` = the version asked with it.
+ */
+export type ReviewNote = {
+  id: string;
+  version: number;
+  t: number;
+  text: string;
+  /** The frame with the drawing is stored as a file: GET /api/montage/jobs/:id/notes/:note/image. */
+  image?: boolean;
+  /** An element picked with « Inspecter » (centre in 0..1 of the picture). */
+  target?: { kind: NoteTargetKind; label: string; x: number; y: number };
+  status: "open" | "resolved";
+  sentIn?: number;
+  createdAt: number;
+};
+export type NoteTargetKind = "caption" | "text" | "stage" | "title" | "broll" | "face" | "end";
+export const MAX_REVIEW_NOTES = 80;
+/** Notes sent to Claude with one request (the drawings go with them). */
+export const MAX_SENT_NOTES = 8;
+
 export type EdlSegment = {
   id: string;
   rush: string;
@@ -125,7 +148,35 @@ export type Edl = {
   texts?: FreeText[];
   /** Claude adds B-roll where it helps (your shots first, then Pexels). */
   brollAuto?: boolean;
+  /** Key moments where the layout changes (seconds of the editor timeline). Worker 0.17.0. */
+  stages?: Stage[];
+  /** Sound effects (seconds of the editor timeline). Worker 0.17.0. */
+  sfx?: Sfx[];
+  /** Claude stages key moments and adds sound effects (default on). */
+  stageAuto?: boolean;
 };
+
+/**
+ * A key moment staged differently: `split` = a card on one half, the face cropped on the other; `card` = a full-screen
+ * card while the voice goes on; `pip` = a full-screen card with the face in a round badge.
+ */
+export type StageKind = "split" | "card" | "pip";
+export const STAGE_KINDS: StageKind[] = ["split", "card", "pip"];
+export const STAGE_LABEL: Record<StageKind, string> = { split: "Écran coupé", card: "Carte plein écran", pip: "Carte + pastille" };
+export type StageAnim = "rise" | "slide" | "pop" | "wipe";
+export const STAGE_ANIMS: StageAnim[] = ["rise", "slide", "pop", "wipe"];
+export const ANIM_LABEL: Record<StageAnim, string> = { rise: "Monte", slide: "Glisse", pop: "Surgit", wipe: "Rideau" };
+/** `illustration`: id of a library illustration. `anim` absent: the Mac picks one that differs from the previous card. */
+export type Stage = { at: number; dur: number; kind: StageKind; title: string; body?: string; illustration?: string; anim?: StageAnim };
+/** `sound`: id of a library sound effect, or `builtin:<name>` (made by the Mac with FFmpeg). */
+export type Sfx = { at: number; sound: string; name: string; volume?: number };
+export const BUILTIN_SFX = ["whoosh", "swoosh", "pop", "click", "ding", "impact", "riser", "thud"];
+export const MAX_STAGES = 12;
+export const MAX_SFX = 20;
+/** The Mac version that renders key moments and sound effects. */
+export const STAGE_WORKER = "0.17.0";
+/** Oldest Mac that reads `model`, the voice-over, library music and music composed for a video. */
+export const AUDIO_WORKER = "0.20.0";
 
 export const DEFAULT_CAPTIONS: CaptionStyle = { on: true, position: "auto", look: "karaoke", size: "m", emoji: true };
 /** A text put on the video by hand: when, where (centre of the text, 0 to 1 of the picture), how big. */
@@ -136,6 +187,8 @@ export const TEXT_SIZE = { s: 44, m: 64, l: 92, xl: 128 } as const;
 /** Where the music starts in its file, and its fades (seconds). Left out: from the start, short fades. */
 export type MusicCue = { start?: number; fadeIn?: number; fadeOut?: number };
 export const MUSIC_FADE = { in: 0.5, out: 1.5, maxIn: 5, maxOut: 8, maxStart: 600 };
+/** Engine 2: the fades of the music when the cue leaves them out (a clean start on the beat, a short end). Same values as the Mac (worker/montage/lib/reel/vocab.mjs). */
+export const SIG_MUSIC_FADE = { in: 0.02, out: 1.2 } as const;
 
 export const DEFAULT_AUDIO: AudioSettings = { denoise: true, silences: "tight", music: { on: false, volume: 0.15, duck: true } };
 
@@ -185,6 +238,10 @@ export type ReelPlan = {
   direction?: string;
   /** Length of the rendered video, in seconds. */
   duration?: number;
+  /** Continuous video reel (worker 0.15.0). With it, `scenes` is [] and `pace` is the rhythm of the whole video. */
+  video?: ReelVideo;
+  /** Video reel, engine 2: the sound effects laid on the tempo grid (left out: on). */
+  sfx?: boolean;
 };
 
 export const REEL_PACE = { calm: 1.25, normal: 1, fast: 0.8 } as const;
@@ -204,6 +261,277 @@ export function reelTimeline(plan: ReelPlan, rendered = false) {
   });
 }
 
+/* ---------- Continuous video reel (worker 0.15.0; engine 2 « Signature »: worker 0.22.0; docs/MONTAGE.md « Reel vidéo continu ») ---------- */
+
+/** Oldest Mac program that makes video reels: a video job carries it as `minWorker`, and only such a Mac can claim it (0.22.0 plays engine 2). */
+export const VIDEO_WORKER = "0.22.0";
+/**
+ * Newest stage engine of the Mac (ReelVideo.engine): 1 « Plateau » (worker 0.15.0), 2 « Signature » (worker 0.22.0, a
+ * library of scenes on the tempo grid of the music). New videos are made with it. A plan made by an engine the site does
+ * not know is refused, never guessed.
+ */
+export const VIDEO_ENGINE = 2;
+/** The engines the server takes from the Mac (cleanVideo); a page edit keeps the engine of its base. */
+export const VIDEO_ENGINES = [1, 2] as const;
+// The lists stay one per line, as plain literals: worker/montage/test/reel-vocab.test.mjs reads them with a regex and compares them to lib/reel/vocab.mjs (TS_MIRROR).
+/** Layouts of engine 2: the five of engine 1, played again, and the five new scenes of the library. */
+export const REEL_LAYOUTS = ["hero", "stack", "number", "list", "cta", "slot", "phone", "cards", "bubbles", "wall"] as const;
+/** Layouts of engine 1 (« Plateau »). */
+export const REEL_LAYOUTS_V1 = ["hero", "stack", "number", "list", "cta"] as const;
+/** Bridges (transitions) of engine 2: the five of engine 1 and five new ones. */
+export const REEL_BRIDGES = ["rise", "morph", "carry", "zoom", "cut", "flood", "wipe", "whip", "push", "flip"] as const;
+/** Bridges of engine 1. */
+export const REEL_BRIDGES_V1 = ["rise", "morph", "carry", "zoom", "cut"] as const;
+/** Engine 2: the background of a scene, taken from the look of the project (base, accent, ink, second background). */
+export const REEL_SURFACES = ["base", "accent", "ink", "alt"] as const;
+/** Engine 2: what the phone shows (layout "phone"). */
+export const REEL_SCREENS = ["feed", "app", "chat", "notifs"] as const;
+/** Engine 2: frames per music beat of each rhythm at 30 fps (100, 120 and 128.6 BPM); REEL_FPB_RANGE for a chosen music. */
+export const REEL_FPB = { calm: 18, normal: 15, fast: 14 } as const;
+export const REEL_FPB_RANGE = [12, 20] as const;
+export const REEL_ACTORS = ["rest", "dot", "underline", "highlight", "bar", "hidden"] as const;
+export const REEL_CAMERAS = ["drift", "push", "still"] as const;
+export const REEL_ZONES = ["above", "below", "behind", "full"] as const;
+export const REEL_SHAPES = ["orb", "line", "none"] as const;
+export const REEL_SOURCES = ["idea", "script", "post"] as const;
+export const REEL_TARGETS = [15, 30, 45, 60] as const;
+/** request: characters (minRequest to ask); beats: written by Claude; keep: beats left after cuts; seconds: one beat; total: the video; last: floor of the last beat. */
+export const REEL_VIDEO = { request: 4000, minRequest: 10, beats: [3, 12], keep: 2, moments: 3, seconds: [1.5, 10], total: [15, 60], last: 2.5 } as const;
+/** Reading time multiplier of each rhythm (minimum length of a beat). */
+export const READ_PACE = { calm: 1.15, normal: 1, fast: 0.88 } as const;
+/** Engine 2: reading time of a scene (reelSigReadSeconds), the words entering one by one on the tempo. */
+export const REEL_SIG_READ = { base: 0.8, perWord: 0.2, subWord: 0.15, perItem: 0.25, itemWord: 0.12 } as const;
+/** Engine 2: the layouts that show their items (the Mac drops the items of the others). */
+export const REEL_SIG_ITEM_LAYOUTS = ["list", "slot", "phone", "cards", "bubbles", "wall"] as const;
+/** Longest texts and code of a video plan (characters). The server cuts texts and refuses code beyond them; the Mac checks again. `code`: all moments together. `beat.label`: the button, stamp or brand name of engine 2. */
+export const VIDEO_LIMITS = {
+  title: 80,
+  caption: 2200,
+  tools: 40,
+  beat: { title: 40, text: 110, sub: 160, items: 4, item: 40, emphasis: 60, label: 24 },
+  moment: { brief: 200, html: 12000, css: 8000, js: 12000 },
+  code: 60000,
+} as const;
+/** Characters a layout holds at its starting size (`item`: each item of a list, a phone, cards, bubbles, a slot or a wall). Beyond, the engine shrinks the text down to a floor. */
+export const VIDEO_BUDGETS = {
+  hero: { text: 60 },
+  stack: { text: 90, sub: 160 },
+  number: { text: 40, sub: 120 },
+  list: { text: 50, item: 40 },
+  cta: { text: 50, sub: 60 },
+  slot: { text: 30, item: 22 },
+  phone: { text: 60, sub: 60, item: 34 },
+  cards: { text: 50, sub: 50, item: 40 },
+  bubbles: { text: 50, item: 28 },
+  wall: { text: 40, item: 22 },
+} as const satisfies Record<ReelLayout, { text: number; sub?: number; item?: number }>;
+export const VIDEO_BEAT_ID = /^[a-z][a-z0-9-]{0,23}$/;
+export const VIDEO_MOMENT_ID = /^[a-z][a-z0-9]{0,11}$/;
+
+export type ReelEngine = (typeof VIDEO_ENGINES)[number];
+export type ReelLayout = (typeof REEL_LAYOUTS)[number];
+export type ReelBridge = (typeof REEL_BRIDGES)[number];
+export type ReelSurface = (typeof REEL_SURFACES)[number];
+export type ReelScreen = (typeof REEL_SCREENS)[number];
+export type ReelActor = (typeof REEL_ACTORS)[number];
+export type ReelCamera = (typeof REEL_CAMERAS)[number];
+export type ReelZone = (typeof REEL_ZONES)[number];
+export type ReelShape = (typeof REEL_SHAPES)[number];
+export type ReelSource = (typeof REEL_SOURCES)[number];
+
+/** A marker of a continuous reel: one idea of the video. `start`/`end` are video seconds written by the Mac. */
+export type ReelBeat = {
+  /** VIDEO_BEAT_ID, stable across versions. */
+  id: string;
+  /** Marker name, ≤ 40. */
+  title: string;
+  /** ≤ 110. */
+  text: string;
+  /** ≤ 160 (layout "cta": the text of the pill or button; engine 2 "cards": the punchline that follows the stamp). */
+  sub?: string;
+  /** Layout "list": 2–4 items of ≤ 40. Engine 2: the words of "slot" and "wall", the cards, the bubbles, what the phone shows. */
+  items?: string[];
+  /** ≤ 60, words copied from `text`. */
+  emphasis?: string;
+  /** Layout "number": the number counts up. */
+  count?: boolean;
+  /** Engine 1: REEL_LAYOUTS_V1 only. */
+  layout: ReelLayout;
+  /** How it is born from the previous beat (ignored on the first one). Engine 1: REEL_BRIDGES_V1 only. */
+  bridge: ReelBridge;
+  /** Engine 1: the brand shape. Engine 2: how the emphasis is marked. */
+  actor: ReelActor;
+  camera: ReelCamera;
+  /** Engine 2: the background of the scene (left out: "base"). */
+  surface?: ReelSurface;
+  /** Engine 2, layout "phone": what the phone shows (left out: "app" with items, else "feed"). */
+  screen?: ReelScreen;
+  /** Engine 2, layout "phone" with screen "app": index in `items` of the choice the finger taps (left out: the button, else the first one). */
+  pick?: number;
+  /** Engine 2, layouts "phone", "cards" and "cta": the button (or the name of the conversation), the stamp, the brand name. One line, ≤ 24. */
+  label?: string;
+  /** Wanted length, 1.5–10 s. Read it through reelBeatSeconds. */
+  seconds: number;
+  /** Set by hand: the length is kept exactly (no reading floor, no scaling). */
+  fixed?: boolean;
+  /** Removed by hand, kept in the plan. */
+  cut?: boolean;
+  /** Reserved for METRI-18 (narration), never asked in v1. */
+  say?: string;
+  start?: number;
+  end?: number;
+};
+/** Bespoke HyperFrames visual written by Claude over 1–3 consecutive beats (any number for zone "behind"). */
+export type ReelMoment = {
+  /** VIDEO_MOMENT_ID. */
+  id: string;
+  /** ≤ 200, shown on the page. */
+  brief: string;
+  /** Beat ids. */
+  from: string;
+  to: string;
+  zone: ReelZone;
+  /** Server and Mac only. */
+  code?: ReelCode;
+  /** Page side: the code exists on the server (false: removed by hand). */
+  custom?: boolean;
+};
+export type ReelVideo = {
+  /** 1 « Plateau » (worker 0.15.0), 2 « Signature » (worker 0.22.0). */
+  engine: ReelEngine;
+  /** ≤ 4000. */
+  request: string;
+  source: ReelSource;
+  /** 15 | 30 | 45 | 60; left out = Auto. */
+  target?: number;
+  /** ≤ 1000. */
+  direction?: string;
+  /** ≤ 80. */
+  title: string;
+  shape: ReelShape;
+  /** 3–12 written, ≥ 2 kept. */
+  beats: ReelBeat[];
+  /** ≤ 3 (engine 2: none, the library scenes are the visuals). */
+  moments: ReelMoment[];
+  /** ≤ 2200, the post description written with the video. */
+  caption?: string;
+  /** Engine 2: frames per music beat (an integer of REEL_FPB_RANGE), the tempo grid every cut and sound effect sits on. */
+  fpb?: number;
+  /** Engine 2: id of the kept beat where the music « drops » (the strong moment of the video). */
+  drop?: string;
+  /** uint32: the engine's randomness (halo paths…), fixed once the video exists. */
+  seed: number;
+  tools?: { worker?: string; hyperframes?: string };
+  // Reserved, not read in v1:
+  /** METRI-18. */
+  captions?: { on: boolean; look?: "karaoke" | "pop" | "simple" };
+  /** METRI-18. */
+  voiceOver?: { provider: "elevenlabs" | "google"; voiceId: string };
+  /** METRI-27/28. */
+  motionStyle?: string;
+};
+
+const frames30 = (s: number) => Math.round(s * 30) / 30;
+/** Words that take reading time: pieces between spaces (non-breaking ones too) that hold a letter or a digit. */
+const readWords = (s?: string) => (s ?? "").split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+
+/** Minimum reading time of a beat, before the 1.5–10 s bounds. Same formula as the Mac (worker/montage/lib/reel/score.mjs). */
+export function reelReadSeconds(b: Pick<ReelBeat, "text" | "sub" | "items" | "count">, pace: ReelPlan["pace"] = "normal") {
+  const items = b.items ?? [];
+  const words = readWords(b.text) + readWords(b.sub) + items.reduce((n, x) => n + readWords(x), 0);
+  return (0.9 + 0.28 * words + (b.count ? 0.6 : 0) + 0.3 * items.length) * (READ_PACE[pace] ?? 1);
+}
+
+/**
+ * Engine 2: minimum reading time of a scene, before the 1.5–10 s bounds (REEL_SIG_READ): the words of `text`, of `sub`
+ * and of the items read, plus each item read. Only what the scene shows counts: its items on a layout of
+ * REEL_SIG_ITEM_LAYOUTS (items left on another layout after a change of layout are not shown), its `sub` where the
+ * layout has one (VIDEO_BUDGETS). Items read: all of them, the last one only for slot and cards (the others roll by),
+ * none for wall (a backdrop of words); slot, cards and wall add nothing per item. The count of a number is in the
+ * scene's own floor on the Mac. Same formula as the Mac (worker/montage/lib/reel/vocab.mjs minSeconds, engine 2).
+ */
+export function reelSigReadSeconds(b: Pick<ReelBeat, "text" | "sub" | "items" | "layout">, pace: ReelPlan["pace"] = "normal") {
+  const layout: string = b.layout;
+  const shown = (REEL_SIG_ITEM_LAYOUTS as readonly string[]).includes(layout) ? (b.items ?? []) : [];
+  const read = layout === "wall" ? [] : layout === "slot" || layout === "cards" ? shown.slice(-1) : shown;
+  const per = layout === "wall" || layout === "slot" || layout === "cards" ? 0 : read.length;
+  const budget: { text: number; sub?: number } | undefined = VIDEO_BUDGETS[layout as ReelLayout];
+  const sub = budget?.sub ? readWords(b.sub) : 0;
+  const R = REEL_SIG_READ;
+  return (R.base + R.perWord * readWords(b.text) + R.subWord * sub + R.itemWord * readWords(read.join(" ")) + R.perItem * per) * (READ_PACE[pace] ?? 1);
+}
+
+/**
+ * Seconds a beat lasts in the video. Same formula as the Mac (worker/montage/lib/reel/vocab.mjs beatSeconds): `seconds`
+ * (kept exactly when `fixed`, else at least the reading time), bounded to 1.5–10 s, at least 2.5 s for the last kept
+ * beat, rounded to a frame (1/30 s). Engine 2 (`fpb` = frames per music beat, 0 = engine 1): the reading time of
+ * reelSigReadSeconds, then the length is put on the tempo grid with reelOnGrid.
+ */
+export function reelBeatSeconds(b: ReelBeat, last: boolean, pace: ReelPlan["pace"] = "normal", fpb = 0): number {
+  const want = Number.isFinite(b.seconds) ? b.seconds : 0;
+  const [lo, hi] = REEL_VIDEO.seconds;
+  const read = fpb ? reelSigReadSeconds(b, pace) : reelReadSeconds(b, pace);
+  let s = Math.min(hi, Math.max(lo, b.fixed ? want : Math.max(want, read)));
+  if (last) s = Math.max(s, REEL_VIDEO.last);
+  return fpb ? reelOnGrid(frames30(s), fpb, !!b.fixed, last ? REEL_VIDEO.last : lo) : frames30(s);
+}
+
+/**
+ * Engine 2: a length put on the tempo grid (`fpb` frames per music beat). A length set by hand (`fixed`) goes to the
+ * nearest beat, any other to the next one (never under the reading time); always within floor–10 s (`floor`: 1.5 s,
+ * 2.5 s for the last kept beat). Same rule as the Mac (worker/montage/lib/reel/vocab.mjs onGrid).
+ */
+export function reelOnGrid(seconds: number, fpb: number, fixed = false, floor: number = REEL_VIDEO.seconds[0]): number {
+  const f = Math.round(seconds * 30);
+  const lo = Math.round(Math.max(REEL_VIDEO.seconds[0], floor) * 30);
+  const hi = Math.round(REEL_VIDEO.seconds[1] * 30);
+  let n = fixed ? Math.round(f / fpb) : Math.ceil(f / fpb - 1e-6);
+  if (n * fpb > hi) n = Math.floor(hi / fpb);
+  if (n * fpb < lo) n = Math.ceil(lo / fpb);
+  return (n * fpb) / 30;
+}
+
+/**
+ * Frames per music beat of a video: its `fpb` for engine 2 when it is an integer of REEL_FPB_RANGE, else 0 (no grid:
+ * engine 1). Same rule as the Mac (worker/montage/lib/reel/score.mjs fpbOf).
+ */
+export function videoFpb(video?: Pick<ReelVideo, "engine" | "fpb">): number {
+  const fpb = video?.fpb;
+  return Number(video?.engine) === 2 && typeof fpb === "number" && Number.isInteger(fpb) && fpb >= REEL_FPB_RANGE[0] && fpb <= REEL_FPB_RANGE[1] ? fpb : 0;
+}
+
+/** Instant a beat is settled (its text is in place): the storyboard tile and the cover are taken there. */
+export const reelSettle = (p: { start: number; end: number }) => p.start + Math.min(1.2, 0.6 * (p.end - p.start));
+
+/**
+ * The beats that play, with their place on the timeline: same shape as reelTimeline(), so ReelTimeline shows them
+ * unchanged (scene.title = marker name, scene.body = text, custom "art" when a moment covers the beat).
+ * `rendered`: the times the Mac wrote (the video as it is), when every kept beat has them; otherwise laid end to end,
+ * exactly as the Mac's timeScore (worker/montage/lib/reel/score.mjs: reelBeatSeconds with the tempo grid of videoFpb).
+ */
+export function videoTimeline(plan: ReelPlan, rendered = false): { scene: ReelScene; index: number; start: number; end: number }[] {
+  const video = plan.video;
+  if (!video) return [];
+  const fpb = videoFpb(video);
+  const kept = video.beats.filter((b) => !b.cut);
+  const covered = new Set<string>();
+  for (const m of video.moments ?? []) {
+    if (!(m.custom ?? !!m.code)) continue;
+    const a = video.beats.findIndex((b) => b.id === m.from);
+    const z = video.beats.findIndex((b) => b.id === m.to);
+    if (a >= 0 && z >= a) for (const b of video.beats.slice(a, z + 1)) covered.add(b.id);
+  }
+  const asRendered = rendered && kept.every((b) => Number.isFinite(b.start) && Number.isFinite(b.end) && (b.end as number) > (b.start as number));
+  let t = 0;
+  return kept.map((b, index) => {
+    const start = asRendered ? (b.start as number) : t;
+    const end = asRendered ? (b.end as number) : frames30(t + reelBeatSeconds(b, index === kept.length - 1, plan.pace, fpb));
+    t = end;
+    const scene: ReelScene = { id: b.id, title: b.title, body: b.text, seconds: b.seconds, ...(covered.has(b.id) ? { custom: "art" as const } : {}), ...(asRendered ? { dur: end - start } : {}) };
+    return { scene, index, start, end };
+  });
+}
+
 export type MontageVersion = {
   n: number;
   edl: Edl;
@@ -217,7 +545,61 @@ export type MontageVersion = {
 };
 
 export type JobStatus = "queued" | "working" | "review" | "rendering" | "done" | "failed" | "cancelled";
-export type JobAction = null | "propose" | "preview" | "final" | "script" | "caption" | "cover" | "post" | "motion" | "broll";
+export type JobAction = null | "propose" | "preview" | "final" | "script" | "caption" | "cover" | "post" | "motion" | "broll" | "brand" | "plan" | "asset" | "style";
+
+/** Oldest Mac program that makes illustrations and sound effects (kind "asset"). */
+export const ASSET_WORKER = "0.16.0";
+export const MAX_ASSET_PROMPT = 600;
+export const MAX_ASSET_COUNT = 4;
+
+/** Oldest Mac program that writes style rules and copies a creator's style (kind "style"). */
+export const STYLE_WORKER = "0.21.0";
+export const MAX_STYLE_REFS = 3;
+export const MAX_RULES = 6;
+
+/**
+ * kind "style". `rules`: Claude turns the review notes Antoine resolved into rules for the notes of the style
+ * (he picks which to add). `copy`: the Mac fetches up to 3 reels (links read with yt-dlp, or videos of the Médias
+ * library), measures them (shots, sound, words per minute, frames) and Claude writes a new style from them.
+ */
+export type StyleTask = {
+  mode: "rules" | "copy";
+  /** The style the rules are for, or that the copy starts from. */
+  styleId: string;
+  /** rules: the montage the notes come from, and the notes (text, element, version). */
+  from?: string;
+  notes?: string[];
+  /** The notes the style already has (rules already there are not proposed again). */
+  current?: string;
+  /** copy: the name of the new style, the reels. */
+  name?: string;
+  refs?: { url?: string; mediaId?: string; title?: string }[];
+  result?: {
+    rules?: string[];
+    /** copy: the style made, what Claude saw, its notes. */
+    styleId?: string;
+    summary?: string;
+    notes?: string;
+    accent?: string;
+    /** copy: the Google font Claude matched to the creator's subtitles. */
+    font?: string;
+  };
+};
+
+/** What Claude is asked to make for a library, and what it made. */
+export type AssetRequest = {
+  kind: "illustration" | "sfx";
+  /** What Antoine wants, e.g. "un robot tech", "un whoosh court". */
+  prompt: string;
+  count: number;
+  /** Styles the new items go to ("<projectId>:<styleId>"). */
+  styles: string[];
+  /** The colors of the style (illustrations are drawn with them) and its name. */
+  palette?: string[];
+  style?: string;
+  /** Ids of the library items made. */
+  result?: string[];
+};
 
 /** What the Mac needs to write a post description, and what it wrote. */
 export type CaptionRequest = {
@@ -263,11 +645,60 @@ export type MotionRequest = {
   /** Speed of the whole reel; left out, Claude chooses when there is a direction, else normal. */
   pace?: "calm" | "normal" | "fast";
   project?: string;
+  /** "video": a continuous video written by Claude from `request` (worker 0.15.0, `scenes` is []). Left out = "scenes" (legacy). */
+  mode?: "scenes" | "video";
+  /** Video only: what Antoine asks (REEL_VIDEO.minRequest to REEL_VIDEO.request characters). */
+  request?: string;
+  /** Video only: an idea (Claude writes the texts), a script (kept word for word, cut into beats) or a published post. */
+  source?: ReelSource;
+  /** Video only: wanted length (REEL_TARGETS); left out = Auto. */
+  seconds?: number;
+  /** Video only: a file of the Mac's music folder, a library music ("lib:<id>") or "gen" (composed for the video); left out, the Mac picks. */
+  track?: string;
+  /** Video only: a voice-over read by ElevenLabs or Google; Claude writes the line said on each beat. */
+  voice?: { provider: "elevenlabs" | "google"; voiceId: string; name?: string };
+  /** Video only, engine 2: false = no sound effects on the tempo grid (the Mac copies it into ReelPlan.sfx); left out = on. */
+  sfx?: boolean;
 };
+
+/** Phases of a video job, in order. "review" is left out of `phases` when Claude does not need to look at the frames. */
+export type JobPhase = "write" | "check" | "review" | "render" | "finish" | "upload";
+export const JOB_PHASES: JobPhase[] = ["write", "check", "review", "render", "finish", "upload"];
+/** The live state of a claimed job. Times are server times (ISO); queue() and release() clear it. */
+export type JobRun = {
+  /** Set by claimJob (any worker), so the elapsed time is always known. */
+  startedAt: string;
+  /** Version of the worker that took it. */
+  by?: string;
+  /** Last PATCH from the worker. */
+  beatAt: string;
+  phase?: JobPhase;
+  /** Planned phases (edit: check, render, finish, upload). */
+  phases?: JobPhase[];
+  /** When the current phase began. */
+  phaseAt?: string;
+  /** When the Mac expects to finish. */
+  etaAt?: string;
+  /** Rendered frames [i, n]. */
+  frames?: [number, number];
+  /** Known after the write phase. */
+  beats?: { id: string; title: string; start: number; end: number }[];
+  /** Storyboard sprite (one tile per beat), read with GET /api/montage/jobs/:id/board?v=<v>. */
+  board?: { v: number; n: number; frames: { id: string; t: number }[] };
+  /** Actual seconds of the finished phases. */
+  done?: { phase: JobPhase; s: number }[];
+};
+/** What the Mac learned about its own speed (sent with each claim): ms per rendered frame, seconds Claude takes to write a video. */
+export type WorkerSpeed = { frameMs?: number; writeS?: number };
+/**
+ * Storyboard sprite of a video job (POST /api/montage/jobs/:id/board): a JPEG data URL of at most `chars` characters
+ * (`bytes` once decoded), one `tile` (w × h px) per beat side by side, `frames` tiles at most.
+ */
+export const VIDEO_BOARD = { chars: 800_000, bytes: 600 * 1024, frames: 12, tile: [180, 320] } as const;
 
 export type MontageJob = {
   id: string;
-  kind: "montage" | "script" | "caption" | "cover" | "post" | "motion";
+  kind: "montage" | "script" | "caption" | "cover" | "post" | "motion" | "brand" | "plan" | "asset" | "style";
   title: string;
   projectId?: string;
   status: JobStatus;
@@ -281,6 +712,14 @@ export type MontageJob = {
   /** kind "post": a whole post written by Claude from an idea (slide texts and the description). */
   post?: PostRequest;
   motion?: MotionRequest;
+  /** kind "brand": a strategy or a charte that Claude reads for a project (worker 0.14.0). */
+  brand?: BrandRequest;
+  /** kind "plan": posts Claude proposes for a period from the strategy (worker 0.14.0). */
+  plan?: PlanRequest;
+  /** kind "asset": illustrations or sound effects Claude makes for the libraries (worker 0.16.0). */
+  asset?: AssetRequest;
+  /** kind "style": rules for a style drawn from resolved review notes, or a style copied from a creator's reels (worker 0.18.0). */
+  styleTask?: StyleTask;
   /** What the Mac has to say about the finished video (a reel that fell back to the standard animations). */
   notes?: string;
   /** kind "cover": the video whose feed cover the Mac makes, then PUTs to /api/media/:id/cover. */
@@ -294,8 +733,10 @@ export type MontageJob = {
   base?: number;
   /** Face-cam edit: B-roll asked to Claude for one passage (timeline seconds) of the last version (action "broll", worker 0.13.0). */
   brollAsk?: { range: [number, number]; note?: string };
+  /** One of the project's other styles the job is made with (left out: the default style). */
+  styleId?: string;
   /** Voice of the project (style profile): Claude writes with it. Copied when the job was made; refreshed for edits and covers when the Mac takes the job. */
-  voice?: { tone?: string; skill?: string; examples?: string[]; images?: string[] };
+  voice?: { tone?: string; skill?: string; examples?: string[]; images?: string[]; strategy?: string };
   /** Colors and font of the project (style profile) for the video overlays: added when the Mac takes the job. */
   theme?: { accent: string; ink: string; dark?: string; text?: string; font?: string; googleFont?: string; fontStretch?: string };
   /** Subtitle style of the project, copied when the job was made. */
@@ -305,7 +746,21 @@ export type MontageJob = {
   mediaId?: string;
   createdAt: string;
   updatedAt: string;
+  /** Oldest worker that may claim the job (VIDEO_WORKER for video jobs); left out = any worker. */
+  minWorker?: string;
+  /** The Claude model the Mac uses for this job (`claude --model`); left out, the one of Réglages, else the Mac's. */
+  model?: string;
+  /** How hard Claude thinks for this job (`claude --effort`, worker 0.20.0); left out, the one of Réglages. */
+  effort?: "low" | "medium" | "high" | "xhigh" | "max";
+  /** Video: the next "motion" action writes a new video from the request instead of retouching a version. */
+  regen?: boolean;
+  run?: JobRun;
+  /** GET responses only, never stored: jobs with an action created before this one. */
+  ahead?: number;
 };
+
+/** A continuous video reel (new request or versions with a video plan), as opposed to a reel made of scenes. */
+export const isVideoJob = (j: MontageJob) => j.kind === "motion" && (j.motion?.mode === "video" || j.versions.some((v) => !!v.reel?.video));
 
 export const FORMATS: { value: MontageFormat; label: string; hint: string }[] = [
   { value: "9:16", label: "9:16", hint: "Reel, TikTok, Short" },

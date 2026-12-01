@@ -6,11 +6,16 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { FORMATS, type MontageFormat, type MontageJob, type Rush } from "@/lib/montage";
+import { useAudioSettings } from "../resources/music-maker";
+import { audioFor } from "@/lib/audio-ai";
+import { ClaudeSelects } from "./audio-fields";
+import { DEFAULT_STYLE } from "@/lib/profiles";
 import { useStore } from "@/lib/store";
+import { useProfiles } from "@/lib/use-profiles";
 import { cn, fmt } from "@/lib/utils";
 import { Segmented } from "../calendar";
 import { Button } from "../ui";
-import { fmtSec, fmtSize, JobStatus, PageHeader, Progress, VideoTabs, WorkerBanner } from "./parts";
+import { fmtSec, fmtSize, JobStatus, MediaHeader, Progress, WorkerBanner } from "./parts";
 import { montageApi, useMontage } from "./use-montage";
 
 export function MontagePage() {
@@ -21,15 +26,14 @@ export function MontagePage() {
 
   return (
     <>
-      <PageHeader kicker="Vidéos" title="Montage IA">
-        <VideoTabs />
+      <MediaHeader>
         {!creating && (
           <Button variant="primary" onClick={() => setCreating(true)}>
             <Wand2 className="size-4" />
             Nouveau montage
           </Button>
         )}
-      </PageHeader>
+      </MediaHeader>
       <div className="scroll-thin flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
         <div className="mx-auto flex max-w-5xl flex-col gap-5">
           <WorkerBanner worker={data?.worker} />
@@ -142,8 +146,18 @@ function NewMontage({ rushes, preset, script, onCancel, onCreated }: { rushes: R
   const [hook, setHook] = useState("");
   const [cta, setCta] = useState("");
   const [projectId, setProjectId] = useState(activeProject === "all" ? "" : activeProject);
+  // The project's styles: its default one unless another is picked (a podcast, clips…).
+  const { styles } = useProfiles();
+  const projectStyles = projectId ? (styles?.[projectId] ?? []) : [];
+  const [styleId, setStyleId] = useState(DEFAULT_STYLE);
+  useEffect(() => setStyleId(DEFAULT_STYLE), [projectId]);
   const [scriptText, setScriptText] = useState(script ?? "");
   const [busy, setBusy] = useState(false);
+  const [model, setModel] = useState("");
+  const [effort, setEffort] = useState("");
+  const settingsAudio = useAudioSettings();
+  // The model and effort of the chosen style come before those of Réglages.
+  const audio = audioFor(settingsAudio, projectStyles.find((x) => x.id === styleId)?.media ?? projectStyles[0]?.media);
 
   // Takes filmed in the Studio arrive selected.
   useEffect(() => setSelected((s) => [...new Set([...s, ...preset])]), [preset.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -160,9 +174,12 @@ function NewMontage({ rushes, preset, script, onCancel, onCreated }: { rushes: R
           kind: "montage",
           title,
           projectId: projectId || undefined,
+          ...(projectId && styleId !== DEFAULT_STYLE ? { styleId } : {}),
           rushIds: selected,
           script: scriptText || undefined,
           brief: { format, seconds: Number(seconds) || undefined, instructions, hook, cta },
+          model: model || undefined,
+          effort: effort || undefined,
         }),
       });
       toast.success("Montage demandé", { description: "Ton Mac s'en occupe dès qu'il est connecté." });
@@ -235,7 +252,7 @@ function NewMontage({ rushes, preset, script, onCancel, onCreated }: { rushes: R
         <Segmented<MontageFormat> value={format} onChange={setFormat} options={FORMATS.map((f) => ({ value: f.value, label: f.label }))} />
         <span className="text-[12px] text-ink-3">{FORMATS.find((f) => f.value === format)?.hint}</span>
       </div>
-      <div className="grid gap-3 sm:grid-cols-[1fr_140px_200px]">
+      <div className={cn("grid gap-3", projectStyles.length > 1 ? "sm:grid-cols-[1fr_120px_180px_180px]" : "sm:grid-cols-[1fr_140px_200px]")}>
         <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Titre (pour toi)" aria-label="Titre" className={field} maxLength={120} />
         <input value={seconds} onChange={(e) => setSeconds(e.target.value.replace(/\D/g, ""))} placeholder="Durée (s)" aria-label="Durée visée en secondes" inputMode="numeric" className={field} />
         <select value={projectId} onChange={(e) => setProjectId(e.target.value)} aria-label="Projet" className={field}>
@@ -246,6 +263,15 @@ function NewMontage({ rushes, preset, script, onCancel, onCreated }: { rushes: R
             </option>
           ))}
         </select>
+        {projectStyles.length > 1 && (
+          <select value={styleId} onChange={(e) => setStyleId(e.target.value)} aria-label="Style" title="Le style du projet : couleurs, ton de Claude, notes, illustrations et bruitages" className={field}>
+            {projectStyles.map((st) => (
+              <option key={st.id} value={st.id}>
+                Style : {st.name}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
       <textarea
         value={instructions}
@@ -265,7 +291,11 @@ function NewMontage({ rushes, preset, script, onCancel, onCreated }: { rushes: R
           <textarea value={scriptText} onChange={(e) => setScriptText(e.target.value)} rows={5} className={cn(field, "mt-2 h-auto py-2")} aria-label="Texte du prompteur" />
         </details>
       )}
-      <div className="mt-5 flex items-center justify-end gap-2">
+      <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+        <span className="mr-auto flex min-w-0 flex-wrap items-center gap-2 text-[12.5px] text-ink-2">
+          Claude
+          <ClaudeSelects model={model} effort={effort} onModel={setModel} onEffort={setEffort} audio={audio} className="max-w-[30rem] flex-1" />
+        </span>
         <Button type="button" variant="ghost" onClick={onCancel}>
           Annuler
         </Button>

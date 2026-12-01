@@ -1,70 +1,56 @@
 "use client";
 
-import { ChevronDown, ImagePlus, Lightbulb, Loader2, Plus, Save, X } from "lucide-react";
+import { Check, Compass, ImagePlus, Lightbulb, Loader2, Palette, Plus, Save, Sparkles, X } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { type Look, MAX_EXAMPLE, MAX_EXAMPLES, MAX_IDEA, MAX_IDEAS, MAX_REF_IMAGES, MAX_SKILL, MAX_TONE, PRESETS, presetOf, sameLook, sameTexts, type StyleProfile } from "@/lib/profiles";
+import { type Look, MAX_EXAMPLE, MAX_EXAMPLES, MAX_IDEA, MAX_IDEAS, MAX_NOTES, MAX_REF_IMAGES, MAX_SKILL, MAX_STYLE_NAME, MAX_TONE, noteLines, PRESETS, presetOf, sameLook, sameTexts, type StyleProfile } from "@/lib/profiles";
 import { useStore } from "@/lib/store";
 import type { Project } from "@/lib/types";
 import { useProfiles } from "@/lib/use-profiles";
 import { cn } from "@/lib/utils";
-import { appFonts, type Deck, type Fonts, loadFonts, newSlide } from "@/lib/visuals";
+import { type Deck, type Fonts, newSlide } from "@/lib/visuals";
 import { Field, inputClass, LookControls, SlideCanvas } from "./montage/look-parts";
+import { CHARTE_ACCEPT, type CharteResult } from "@/lib/strategy";
+import { JobProgress, OldWorkerNote, SourcePicker, startReading, useProjectJob, workerTooOld } from "./brand-reading";
 import { Button } from "./ui";
+import { VideoLookControls } from "./video-look";
+import { sameMedia, StyleMediaFields } from "./style-media";
+import type { StyleMedia } from "@/lib/audio-ai";
 
-/** The style profile of each project: the look of its visuals and the voice Claude writes in. */
+/** Réglages → Styles: the styles now have their own page, with several styles per project. */
 export function StyleProfiles() {
   const projects = useStore((s) => s.projects);
-  const loaded = useStore((s) => s.loaded);
-  const hooks = useProfiles();
-  const { profiles, error, reload } = hooks;
-  const [fonts, setFonts] = useState<Fonts | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
-
-  useEffect(() => {
-    const f = appFonts();
-    loadFonts(f).then(() => setFonts(f));
-  }, []);
-  // A project made in another page since the profiles were read.
-  const missing = projects.some((p) => profiles && !profiles[p.id]);
-  useEffect(() => {
-    if (missing) reload();
-  }, [missing, reload]);
-
-  if (error && !profiles)
-    return (
-      <div className="flex items-center gap-3 px-4 py-3 text-[13px]">
-        <span className="size-2 shrink-0 rounded-full bg-warn" />
-        <p className="min-w-0 flex-1">Profils illisibles : {error}</p>
-        <Button size="sm" onClick={reload}>
-          Réessayer
-        </Button>
-      </div>
-    );
-  if (!loaded || !profiles) return <p className="px-4 py-3 text-[13px] text-ink-3">Lecture des profils…</p>;
-  if (!projects.length) return <p className="px-4 py-3 text-[13px] text-ink-3">Crée d&apos;abord un projet (menu des projets, en haut à gauche) : chaque projet a son profil de style.</p>;
-
+  const { styles } = useProfiles();
+  const count = styles ? Object.values(styles).reduce((n, l) => n + l.length, 0) : undefined;
   return (
-    <>
-      {projects.map((project, i) => {
-        const profile = profiles[project.id];
-        if (!profile) return null;
-        return (
-          <div key={project.id} className={cn(i && "border-t border-line")}>
-            <ProfileCard project={project} profile={profile} fonts={fonts} open={open === project.id} onToggle={() => setOpen((o) => (o === project.id ? null : project.id))} hooks={hooks} />
-          </div>
-        );
-      })}
-    </>
+    <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+      <Palette className="size-4 shrink-0 text-accent" />
+      <p className="min-w-0 flex-1 text-[13px] text-ink-2">
+        {count === undefined ? "Lecture des styles…" : `${count} style${count > 1 ? "s" : ""} pour ${projects.length} projet${projects.length > 1 ? "s" : ""}.`} Chaque projet a un style par défaut et peut en avoir d&apos;autres (podcast, clips…), avec leurs notes, illustrations et bruitages.
+      </p>
+      <Link href="/videos/ressources" className="press inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-[13px] font-medium hover:bg-ink/[0.03]">
+        Ouvrir les styles
+      </Link>
+    </div>
   );
 }
 
 type Texts = { id: string; text: string }[];
-type Draft = { preset: StyleProfile["preset"]; look: Look; tone: string; skill: string; examples: Texts; ideas: Texts };
-const draftOf = (p: StyleProfile): Draft => ({ preset: p.preset, look: p.look, tone: p.tone, skill: p.skill, examples: p.refs.examples, ideas: p.refs.ideas });
-const edited = (d: Draft, p: StyleProfile) => !sameLook(d.look, p.look) || d.tone.trim() !== p.tone.trim() || d.skill.trim() !== p.skill || !sameTexts(d.examples, p.refs.examples) || !sameTexts(d.ideas, p.refs.ideas);
+type Draft = { name: string; notes: string; preset: StyleProfile["preset"]; look: Look; tone: string; skill: string; examples: Texts; ideas: Texts; media?: StyleMedia };
+const draftOf = (p: StyleProfile): Draft => ({ name: p.name, notes: p.notes, preset: p.preset, look: p.look, tone: p.tone, skill: p.skill, examples: p.refs.examples, ideas: p.refs.ideas, media: p.media });
+const edited = (d: Draft, p: StyleProfile) =>
+  d.name.trim() !== p.name ||
+  d.notes.trim() !== p.notes.trim() ||
+  !sameLook(d.look, p.look) ||
+  d.tone.trim() !== p.tone.trim() ||
+  d.skill.trim() !== p.skill ||
+  !sameTexts(d.examples, p.refs.examples) ||
+  !sameTexts(d.ideas, p.refs.ideas) ||
+  !sameMedia(d.media, p.media);
 
-function ProfileCard({ project, profile, fonts, open, onToggle, hooks }: { project: Project; profile: StyleProfile; fonts: Fonts | null; open: boolean; onToggle: () => void; hooks: ReturnType<typeof useProfiles> }) {
+/** Everything a style holds, to change it: name, notes, look, tone, skill, references. */
+export function StyleEditor({ project, profile, fonts, hooks, actions }: { project: Project; profile: StyleProfile; fonts: Fonts | null; hooks: ReturnType<typeof useProfiles>; actions?: React.ReactNode }) {
   const { save } = hooks;
   const accounts = useStore((s) => s.accounts);
   const [draft, setDraft] = useState<Draft>(() => draftOf(profile));
@@ -91,9 +77,13 @@ function ProfileCard({ project, profile, fonts, open, onToggle, hooks }: { proje
     if (busy) return;
     setBusy(true);
     try {
-      const saved = await save(project.id, { preset: draft.preset, look: { ...draft.look, logo: draft.look.logo ?? "" }, tone: draft.tone, skill: draft.skill, refs: { examples: draft.examples, ideas: draft.ideas } });
+      const saved = await save(
+        project.id,
+        { name: draft.name, notes: draft.notes, preset: draft.preset, look: { ...draft.look, logo: draft.look.logo ?? "", video: draft.look.video ?? null }, tone: draft.tone, skill: draft.skill, media: draft.media && Object.keys(draft.media).length ? draft.media : null, refs: { examples: draft.examples, ideas: draft.ideas } },
+        profile.id,
+      );
       setDraft(draftOf(saved));
-      toast.success(`Style de ${project.name} enregistré`, { description: "Les prochains visuels et textes du projet le suivent." });
+      toast.success(`Style « ${saved.name} » enregistré`, { description: "Les prochains visuels, textes et vidéos faits avec ce style le suivent." });
     } catch (e) {
       toast.error("Style non enregistré", { description: (e as Error).message });
     } finally {
@@ -105,30 +95,35 @@ function ProfileCard({ project, profile, fonts, open, onToggle, hooks }: { proje
     setDraft((d) => ({ ...d, preset: p.id, look: { ...p.look, handle: d.look.handle, logo: d.look.logo }, tone: p.tone }));
   };
 
+  const rules = noteLines(draft.notes).length;
   return (
     <>
-      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-ink/[0.03] focus-visible:bg-ink/[0.04]">
-        <span className="w-11 shrink-0 overflow-hidden rounded-md shadow-[0_0_0_1px_var(--line-strong)]">
-          <SlideCanvas deck={deck} index={0} fonts={fonts} small />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[14px] font-medium">{project.name}</span>
-          <span className="block truncate text-[12px] text-ink-3">
-            {profile.saved ? "Style personnalisé" : `Style de départ ${presetOf(profile.preset).label}`}
-            {profile.skill ? " · skill relié" : ""}
-            {dirty ? " · modifications non enregistrées" : ""}
-          </span>
-        </span>
-        <ChevronDown className={cn("size-4 shrink-0 text-ink-3 transition-transform duration-200", open && "rotate-180")} />
-      </button>
-      {open && (
-        <div className="grid gap-5 border-t border-line px-4 py-4 sm:grid-cols-[200px_minmax(0,1fr)]">
+        <div className="grid gap-5 px-4 py-4 sm:grid-cols-[200px_minmax(0,1fr)] 2xl:grid-cols-[240px_minmax(0,960px)]">
           <div className="max-sm:mx-auto max-sm:w-48">
-            <SlideCanvas deck={deck} index={0} fonts={fonts} className="rounded-lg shadow-[0_12px_32px_-14px_rgba(0,0,0,0.4)]" />
-            <p className="mt-2 text-center text-[11.5px] text-ink-3">Aperçu d&apos;un visuel</p>
+            <div className="sm:sticky sm:top-0">
+              <SlideCanvas deck={deck} index={0} fonts={fonts} className="rounded-lg shadow-[0_12px_32px_-14px_rgba(0,0,0,0.4)]" />
+              <p className="mt-2 text-center text-[11.5px] text-ink-3">Aperçu d&apos;un visuel{dirty ? " · non enregistré" : ""}</p>
+            </div>
           </div>
           <div className="flex min-w-0 flex-col gap-3">
+            <Field label="Nom du style">
+              <input aria-label="Nom du style" value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} maxLength={MAX_STYLE_NAME} placeholder="Par ex. Podcast, Clips, Explications" className={cn(inputClass, "h-9")} />
+            </Field>
+            <Field label={`Notes du style (${rules} règle${rules > 1 ? "s" : ""})`}>
+              <textarea
+                aria-label="Notes du style"
+                value={draft.notes}
+                onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))}
+                rows={5}
+                maxLength={MAX_NOTES}
+                placeholder={"Une règle par ligne, par ex. :\n- Sous-titres jamais sur la bouche\n- 2 ou 3 bruitages au plus par vidéo\n- Jamais deux fois la même mise en page d'affilée"}
+                className={cn(inputClass, "resize-y py-2 font-mono text-[12.5px] leading-snug")}
+              />
+              <span className="text-[11.5px] text-ink-3">Ce que tu as appris en relisant tes vidéos. Claude suit ces règles pour tout ce qui est fait avec ce style : textes, montages, reels.</span>
+            </Field>
+            <CharteImport project={project} draft={draft} setDraft={setDraft} fonts={fonts} />
             <LookControls look={draft.look} onChange={(p) => setDraft((d) => ({ ...d, look: { ...d.look, ...p } }))} suggestedHandle={suggestedHandle} />
+            <VideoLookControls look={draft.look} onChange={(video) => setDraft((d) => ({ ...d, look: { ...d.look, video: video ?? undefined } }))} />
             <Field label="Ton de Claude (descriptions, posts, textes de prompteur)">
               <textarea
                 aria-label="Ton de Claude"
@@ -152,6 +147,7 @@ function ProfileCard({ project, profile, fonts, open, onToggle, hooks }: { proje
               />
               <span className="text-[11.5px] text-ink-3">Le dossier d&apos;un skill sur ton Mac. Claude lit son fichier SKILL.md avant d&apos;écrire pour ce projet.</span>
             </Field>
+            <StyleMediaFields value={draft.media} onChange={(media) => setDraft((d) => ({ ...d, media }))} />
             <References project={project} profile={profile} draft={draft} setDraft={setDraft} hooks={hooks} />
             <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
               <label className="flex items-center gap-1.5 text-[12.5px] text-ink-2">
@@ -167,14 +163,14 @@ function ProfileCard({ project, profile, fonts, open, onToggle, hooks }: { proje
               <Button size="sm" className="h-9" onClick={useStarter}>
                 Appliquer
               </Button>
-              <Button variant="primary" className="ml-auto" onClick={submit} disabled={busy || (!dirty && profile.saved)}>
+              {actions}
+              <Button variant="primary" className="ml-auto" onClick={submit} disabled={busy || !draft.name.trim() || (!dirty && profile.saved)}>
                 <Save className="size-4" />
                 Enregistrer
               </Button>
             </div>
           </div>
         </div>
-      )}
     </>
   );
 }
@@ -219,7 +215,7 @@ function References({ project, profile, draft, setDraft, hooks }: { project: Pro
           toast(`${MAX_REF_IMAGES} images au plus par projet`);
           break;
         }
-        await hooks.addImage(project.id, file);
+        await hooks.addImage(project.id, file, profile.id);
       }
     } catch (e) {
       toast.error("Image non ajoutée", { description: (e as Error).message });
@@ -227,7 +223,7 @@ function References({ project, profile, draft, setDraft, hooks }: { project: Pro
       setSending(false);
     }
   };
-  const dropImage = (id: string) => hooks.removeImage(project.id, id).catch((e: Error) => toast.error("Image non retirée", { description: e.message }));
+  const dropImage = (id: string) => hooks.removeImage(project.id, id, profile.id).catch((e: Error) => toast.error("Image non retirée", { description: e.message }));
 
   return (
     <div className="flex flex-col gap-3 border-t border-line pt-3">
@@ -315,6 +311,138 @@ function References({ project, profile, draft, setDraft, hooks }: { project: Pro
         </div>
         <span className="text-[11.5px] text-ink-3">Elles apparaissent dans Studio → Carrousel et photo, sous « Écrit par Claude ».</span>
       </Field>
+    </div>
+  );
+}
+
+const FONT_NAME = { serif: "Serif", sans: "Sans", grotesque: "Grotesque", space: "Tech" } as const;
+
+/** A charte (PDF, images, the website) read by Claude, turned into a look for this profile. */
+function CharteImport({ project, draft, setDraft, fonts }: { project: Project; draft: Draft; setDraft: React.Dispatch<React.SetStateAction<Draft>>; fonts: Fonts | null }) {
+  const reading = useProjectJob(project.id, (j) => j.kind === "brand" && j.brand?.mode === "charte");
+  const [open, setOpen] = useState(false);
+  const [files, setFiles] = useState<File[]>([]);
+  const [url, setUrl] = useState("");
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [withTone, setWithTone] = useState(false);
+  const old = workerTooOld(reading.worker);
+  const job = reading.job;
+  const result = job?.status === "done" ? (job.brand?.result as CharteResult | undefined) : undefined;
+  const failed = job && (job.status === "failed" || job.status === "cancelled") ? job : undefined;
+  const proposed: Look | undefined = result ? { ...draft.look, ...result.look, logo: result.look.logo ?? draft.look.logo } : undefined;
+  const slides = useMemo(() => [newSlide(project.name, "Le style tiré de ta charte."), newSlide("Suite", "")], [project.name]);
+
+  const read = async () => {
+    if (sending) return;
+    setSending(true);
+    try {
+      await startReading(project.id, "charte", { files, url, text });
+      setFiles([]);
+      setUrl("");
+      setText("");
+      setOpen(false);
+      reading.refresh();
+    } catch (e) {
+      toast.error("Lecture impossible", { description: (e as Error).message });
+    } finally {
+      setSending(false);
+    }
+  };
+  const apply = () => {
+    if (!proposed || !job) return;
+    setDraft((d) => ({ ...d, look: proposed, ...(withTone && result?.tone ? { tone: result.tone } : {}) }));
+    reading.dismiss(job.id);
+    toast.success("Charte appliquée au style", { description: "Vérifie l'aperçu, puis clique sur Enregistrer." });
+  };
+
+  if (job && reading.running) return <JobProgress job={job} worker={reading.worker} onCancel={() => reading.dismiss(job.id)} />;
+  if (failed)
+    return (
+      <div className="flex items-start gap-2 rounded-lg border border-danger/25 bg-danger/[0.06] px-3 py-2 text-[12.5px]">
+        <p className="min-w-0 flex-1">Claude n&apos;a pas pu lire la charte{failed.error ? ` : ${failed.error}` : "."}</p>
+        <Button size="sm" variant="ghost" onClick={() => reading.dismiss(failed.id)}>
+          Fermer
+        </Button>
+      </div>
+    );
+  if (result && proposed && job)
+    return (
+      <div className="rise flex flex-col gap-3 rounded-xl border border-accent/30 bg-accent-soft/40 p-3">
+        <div className="flex items-center gap-2">
+          <Sparkles className="size-4 text-accent" />
+          <p className="min-w-0 flex-1 text-[13px] font-medium">Style tiré de la charte</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-[120px_minmax(0,1fr)]">
+          <div className="max-sm:mx-auto max-sm:w-32">
+            <SlideCanvas deck={{ ...proposed, format: "4:5", slides, caption: "" }} index={0} fonts={fonts} className="rounded-lg shadow-[0_10px_24px_-12px_rgba(0,0,0,0.4)]" />
+          </div>
+          <div className="flex min-w-0 flex-col gap-2 text-[12.5px]">
+            {result.colors.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {result.colors.map((c) => (
+                  <span key={c.hex} title={c.name ? `${c.name} ${c.hex}` : c.hex} className="flex items-center gap-1 rounded-full border border-line bg-surface py-0.5 pr-2 pl-0.5 text-[11px] text-ink-2">
+                    <span className="size-4 rounded-full shadow-[0_0_0_1px_var(--line-strong)]" style={{ background: c.hex }} />
+                    {c.name ?? c.hex}
+                  </span>
+                ))}
+              </div>
+            )}
+            <p className="text-ink-2">
+              Police : <span className="font-medium text-ink">{FONT_NAME[proposed.font]}</span>
+              {result.fonts.length ? <span className="text-ink-3"> (la charte utilise {result.fonts.join(", ")})</span> : null}
+              {result.look.logo ? " · logo récupéré" : ""}
+            </p>
+            {result.notes && <p className="leading-snug text-ink-3">{result.notes}</p>}
+            {result.tone && (
+              <label className="flex cursor-pointer items-start gap-2 text-ink-2">
+                <input type="checkbox" checked={withTone} onChange={(e) => setWithTone(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]" />
+                <span>
+                  Prendre aussi le ton de la charte :<span className="block whitespace-pre-line text-ink-3">{result.tone}</span>
+                </span>
+              </label>
+            )}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="ghost" onClick={() => reading.dismiss(job.id)}>
+            Ignorer
+          </Button>
+          <Button size="sm" variant="primary" className="ml-auto" onClick={apply}>
+            <Check className="size-3.5" />
+            Appliquer au style
+          </Button>
+        </div>
+      </div>
+    );
+  if (!open)
+    return (
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface-2/50 px-3 py-2.5">
+        <Palette className="size-4 shrink-0 text-accent" />
+        <p className="min-w-0 flex-1 text-[12.5px] text-ink-2">Une charte graphique ? Claude en tire les couleurs, la police et le logo.</p>
+        <Button size="sm" onClick={() => setOpen(true)}>
+          Importer une charte
+        </Button>
+        <Link href="/strategy" className="press inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[12.5px] font-medium text-ink-2 hover:bg-ink/5 hover:text-ink">
+          <Compass className="size-3.5" />
+          Stratégie
+        </Link>
+      </div>
+    );
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface-2/40 p-3">
+      <p className="text-[12.5px] text-ink-2">Dépose la charte (PDF, captures du brand book, fichier CSS) ou donne l&apos;adresse du site : Claude la lit sur ton Mac et propose le style. Rien ne change avant que tu l&apos;appliques.</p>
+      <SourcePicker files={files} setFiles={setFiles} url={url} setUrl={setUrl} text={text} setText={setText} accept={CHARTE_ACCEPT} hint="PDF, images, PowerPoint, Word, CSS ou texte · 4 fichiers, 9 Mo chacun" onError={(m) => toast.error(m)} />
+      {old && <OldWorkerNote />}
+      <div className="flex items-center gap-2">
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          Annuler
+        </Button>
+        <Button size="sm" variant="primary" className="ml-auto" onClick={read} disabled={sending || old || (!files.length && !url.trim() && !text.trim())}>
+          <Sparkles className="size-3.5" />
+          {sending ? "Envoi…" : "Lire avec Claude"}
+        </Button>
+      </div>
     </div>
   );
 }
