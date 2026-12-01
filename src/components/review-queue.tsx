@@ -1,0 +1,490 @@
+"use client";
+
+import { Menu } from "@base-ui-components/react/menu";
+import { AlertTriangle, Check, ChevronDown, Clock, ListChecks, Loader2, MessageSquare, Pencil, Sparkles, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { NETWORKS } from "@/lib/networks";
+import { useProjectAccounts, useStore } from "@/lib/store";
+import type { Account, Media, Post } from "@/lib/types";
+import { cn, fmt } from "@/lib/utils";
+import { PostPreview } from "./previews";
+import { Avatar, AvatarStack, Button, Kbd, MediaThumb } from "./ui";
+
+/** Longest request (the server cuts there too). */
+const MAX_NOTE = 1000;
+
+/** The same hour as the proposed date, on the first day it is still ahead. */
+function nextSlot(iso: string) {
+  const d = new Date(iso);
+  const now = new Date();
+  const next = new Date(now);
+  next.setHours(d.getHours(), d.getMinutes(), 0, 0);
+  if (next <= new Date(now.getTime() + 5 * 60_000)) next.setDate(next.getDate() + 1);
+  return next;
+}
+
+/** Value of an <input type="datetime-local"> in local time. */
+const localInput = (d: Date) => fmt(d, "yyyy-MM-dd'T'HH:mm");
+
+const isLate = (p: Post) => new Date(p.scheduledAt) <= new Date();
+const pendingNote = (p: Post) => p.review?.notes.find((n) => n.state === "pending");
+const lastNote = (p: Post) => p.review?.notes.at(-1);
+
+async function decide(id: string, body: Record<string, unknown>): Promise<Post> {
+  const res = await fetch(`/api/posts/${id}/review`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? `Erreur ${res.status}`);
+  return data as Post;
+}
+
+/** Where to make the post again in another format: the Studio, with the post's text as the idea. */
+function remakeLinks(p: Post) {
+  const idea = encodeURIComponent(p.caption.trim().slice(0, 1500));
+  return [
+    { label: "Carrousel", href: `/videos/studio/visuels?idee=${idea}&n=5` },
+    { label: "Post photo", href: `/videos/studio/visuels?idee=${idea}&n=1` },
+    { label: "Reel animé", href: `/videos/studio/anime?idee=${idea}` },
+    { label: "Face caméra", href: `/videos/studio?idee=${idea}` },
+  ];
+}
+
+export function ReviewQueue() {
+  const all = useStore((s) => s.posts);
+  const media = useStore((s) => s.media);
+  const load = useStore((s) => s.load);
+  const scope = useProjectAccounts();
+  const queue = useMemo(
+    () =>
+      all
+        .filter((p) => p.status === "review" && p.accountIds.some((id) => scope.some((a) => a.id === id)))
+        .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt)),
+    [all, scope],
+  );
+  const [currentId, setCurrentId] = useState<string>();
+  const [checked, setChecked] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const current = queue.find((p) => p.id === currentId) ?? queue[0];
+  const commentRef = useRef<HTMLTextAreaElement>(null);
+
+  // A request on the way: look for Claude's new caption more often than the app does.
+  const waiting = queue.some((p) => pendingNote(p));
+  useEffect(() => {
+    if (!waiting) return;
+    const id = setInterval(() => document.visibilityState === "visible" && load().catch(() => {}), 5000);
+    return () => clearInterval(id);
+  }, [waiting, load]);
+
+  const stillChecked = checked.filter((id) => queue.some((p) => p.id === id));
+  /** After a decision, the next post of the queue opens. */
+  const after = (id: string) => {
+    const i = queue.findIndex((p) => p.id === id);
+    setCurrentId((queue[i + 1] ?? queue[i - 1])?.id);
+    setChecked((c) => c.filter((x) => x !== id));
+  };
+
+  const approve = useCallback(
+    async (p: Post, at?: Date) => {
+      setBusy(true);
+      try {
+        await decide(p.id, { action: "approve", at: at?.toISOString() });
+        after(p.id);
+        toast.success("Post validé", { description: `Programmé le ${fmt(at ?? new Date(p.scheduledAt), "EEEE d MMMM 'à' HH:mm")}.` });
+        await load();
+      } catch (e) {
+        toast.error("Pas validé", { description: (e as Error).message });
+      } finally {
+        setBusy(false);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [queue, load],
+  );
+
+  const approveChecked = async () => {
+    const picked = queue.filter((p) => stillChecked.includes(p.id));
+    const late = picked.filter(isLate);
+    const ready = picked.filter((p) => !isLate(p));
+    setBusy(true);
+    let ok = 0;
+    const errors: string[] = [];
+    for (const p of ready) {
+      try {
+        await decide(p.id, { action: "approve" });
+        ok++;
+      } catch (e) {
+        errors.push((e as Error).message);
+      }
+    }
+    setBusy(false);
+    setChecked(late.map((p) => p.id));
+    await load().catch(() => {});
+    if (ok) toast.success(`${ok} post${ok > 1 ? "s" : ""} validé${ok > 1 ? "s" : ""}`, { description: "Ils partiront à la date proposée." });
+    if (late.length) toast(`${late.length} post${late.length > 1 ? "s" : ""} en retard`, { description: "Leur date est passée : choisis une nouvelle date pour chacun." });
+    if (errors.length) toast.error(`${errors.length} refusé${errors.length > 1 ? "s" : ""}`, { description: errors[0] });
+  };
+
+  // Keyboard: J / K (or arrows) move, V validates, C comments, X selects.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (target.closest("input, textarea, select, [contenteditable=true]") || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (useStore.getState().composer.open || !current) return;
+      const i = queue.findIndex((p) => p.id === current.id);
+      const k = e.key.toLowerCase();
+      if (k === "j" || e.key === "ArrowDown") {
+        e.preventDefault();
+        setCurrentId(queue[Math.min(queue.length - 1, i + 1)]?.id);
+      } else if (k === "k" || e.key === "ArrowUp") {
+        e.preventDefault();
+        setCurrentId(queue[Math.max(0, i - 1)]?.id);
+      } else if (k === "v" && !busy && !isLate(current) && !pendingNote(current)) {
+        e.preventDefault();
+        void approve(current);
+      } else if (k === "c") {
+        e.preventDefault();
+        commentRef.current?.focus();
+      } else if (k === "x") {
+        e.preventDefault();
+        setChecked((c) => (c.includes(current.id) ? c.filter((x) => x !== current.id) : [...c, current.id]));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [queue, current, busy, approve]);
+
+  const allChecked = queue.length > 0 && stillChecked.length === queue.length;
+
+  return (
+    <>
+      <header className="flex flex-wrap items-end gap-4 border-b border-line px-6 py-5 max-md:px-4">
+        <div>
+          <h1 className="font-display text-[30px] leading-none">À valider</h1>
+          <p className="mt-1.5 text-[13px] text-ink-3">Les posts préparés par Claude et les agents. Valide, ou demande une correction.</p>
+        </div>
+        {queue.length > 0 && (
+          <div className="ml-auto flex items-center gap-2">
+            <label className="flex h-9 cursor-pointer items-center gap-2 rounded-lg px-2 text-[12.5px] text-ink-2 hover:bg-ink/[0.04]">
+              <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={allChecked} onChange={() => setChecked(allChecked ? [] : queue.map((p) => p.id))} />
+              Tout sélectionner
+            </label>
+            <Button variant="primary" disabled={!stillChecked.length || busy} onClick={approveChecked}>
+              <Check className="size-4" strokeWidth={2.4} />
+              Valider {stillChecked.length ? `la sélection (${stillChecked.length})` : "la sélection"}
+            </Button>
+          </div>
+        )}
+      </header>
+
+      {queue.length === 0 ? (
+        <div className="flex flex-1 items-center justify-center p-6">
+          <div className="rise flex max-w-sm flex-col items-center gap-1 text-center">
+            <span className="mb-2 flex size-10 items-center justify-center rounded-full bg-review-soft text-review">
+              <ListChecks className="size-5" />
+            </span>
+            <p className="text-[15px] font-medium">Rien à valider</p>
+            <p className="text-[13px] text-ink-3">Quand l&apos;autopilote, la stratégie ou un agent prépare un post, il arrive ici avant de partir.</p>
+          </div>
+        </div>
+      ) : (
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(240px,300px)_minmax(0,1fr)] max-md:grid-cols-1 2xl:grid-cols-[360px_minmax(0,1fr)]">
+          <ul className="scroll-thin min-h-0 overflow-y-auto border-r border-line p-2 max-md:max-h-[40vh] max-md:border-r-0 max-md:border-b" aria-label="Posts à valider">
+            {queue.map((p) => (
+              <QueueRow
+                key={p.id}
+                post={p}
+                media={media}
+                active={p.id === current?.id}
+                checked={stillChecked.includes(p.id)}
+                onOpen={() => setCurrentId(p.id)}
+                onCheck={() => setChecked((c) => (c.includes(p.id) ? c.filter((x) => x !== p.id) : [...c, p.id]))}
+              />
+            ))}
+          </ul>
+          {current && <ReviewDetail key={current.id} post={current} media={media} busy={busy} onApprove={approve} commentRef={commentRef} onDeleted={() => after(current.id)} />}
+        </div>
+      )}
+    </>
+  );
+}
+
+function QueueRow({ post, media, active, checked, onOpen, onCheck }: { post: Post; media: Media[]; active: boolean; checked: boolean; onOpen: () => void; onCheck: () => void }) {
+  const accounts = useStore((s) => s.accounts).filter((a) => post.accountIds.includes(a.id));
+  const m = media.find((x) => x.id === post.mediaId);
+  const late = isLate(post);
+  const pending = pendingNote(post);
+  const failed = lastNote(post)?.state === "failed";
+  const ref = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (active) ref.current?.scrollIntoView({ block: "nearest" });
+  }, [active]);
+  return (
+    <li ref={ref}>
+      <div
+        className={cn(
+          "group flex w-full items-center gap-2.5 rounded-lg px-2 py-2 transition-colors duration-150",
+          active ? "bg-surface shadow-card ring-1 ring-line-strong" : "hover:bg-ink/[0.035]",
+        )}
+      >
+        <input type="checkbox" aria-label="Sélectionner" checked={checked} onChange={onCheck} className="size-4 shrink-0 accent-[var(--accent)]" />
+        <button onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-2.5 text-left outline-none">
+          {m ? <MediaThumb media={m} showMeta={false} className="size-11 shrink-0 rounded-md" /> : <span className="size-11 shrink-0 rounded-md bg-surface-2" />}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] leading-snug font-medium">{post.caption.split("\n")[0] || "Sans texte"}</span>
+            <span className="mt-1 flex items-center gap-1.5 text-[11.5px] text-ink-3">
+              <AvatarStack accounts={accounts} size={16} />
+              <span className={cn("tabular truncate", late && "text-danger")}>
+                {late ? "En retard · " : ""}
+                {fmt(post.scheduledAt, "EEE d MMM, HH:mm")}
+              </span>
+              {pending && <Loader2 className="ml-auto size-3.5 shrink-0 animate-spin text-review" aria-label="Claude corrige" />}
+              {!pending && failed && <AlertTriangle className="ml-auto size-3.5 shrink-0 text-danger" aria-label="Correction impossible" />}
+            </span>
+          </span>
+        </button>
+      </div>
+    </li>
+  );
+}
+
+function ReviewDetail({
+  post,
+  media,
+  busy,
+  onApprove,
+  commentRef,
+  onDeleted,
+}: {
+  post: Post;
+  media: Media[];
+  busy: boolean;
+  onApprove: (p: Post, at?: Date) => Promise<void>;
+  commentRef: React.RefObject<HTMLTextAreaElement | null>;
+  onDeleted: () => void;
+}) {
+  const accounts = useStore((s) => s.accounts).filter((a) => post.accountIds.includes(a.id));
+  const openComposer = useStore((s) => s.openComposer);
+  const deletePost = useStore((s) => s.deletePost);
+  const load = useStore((s) => s.load);
+  const [previewId, setPreviewId] = useState(accounts[0]?.id);
+  const preview: Account | undefined = accounts.find((a) => a.id === previewId) ?? accounts[0];
+  const items = (post.mediaIds ?? (post.mediaId ? [post.mediaId] : [])).map((id) => media.find((m) => m.id === id)).filter((m): m is Media => !!m);
+  const late = isLate(post);
+  const [when, setWhen] = useState(() => localInput(late ? nextSlot(post.scheduledAt) : new Date(post.scheduledAt)));
+  const [note, setNote] = useState("");
+  const [sending, setSending] = useState(false);
+  const pending = pendingNote(post);
+  const notes = post.review?.notes ?? [];
+  const versions = post.review?.versions ?? [];
+
+  const send = async () => {
+    const text = note.trim();
+    if (!text) return;
+    setSending(true);
+    try {
+      await decide(post.id, { action: "comment", text });
+      setNote("");
+      toast("Demande envoyée à Claude", { description: "Le post revient ici avec la nouvelle légende, en général en moins de deux minutes.", icon: <Sparkles className="size-4" /> });
+      await load();
+    } catch (e) {
+      toast.error("Demande non envoyée", { description: (e as Error).message });
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const at = new Date(when);
+  const atValid = !isNaN(at.getTime()) && at > new Date();
+
+  return (
+    <section className="grid min-h-0 grid-cols-[minmax(0,1fr)_300px] max-lg:grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_380px]" aria-label="Post sélectionné">
+      {/* Caption, requests, actions */}
+      <div className="flex min-h-0 flex-col">
+        <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-ink-3">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-review-soft px-2 py-0.5 font-medium text-review">
+              <Sparkles className="size-3" />
+              {post.preparedBy ?? (post.origin === "hermes" ? "Hermes" : "Claude")}
+            </span>
+            {post.createdAt && <span>préparé le {fmt(post.createdAt, "d MMM 'à' HH:mm")}</span>}
+            <span className={cn("inline-flex items-center gap-1", late && "text-danger")}>
+              <Clock className="size-3.5" />
+              {late ? "Date proposée passée : " : "Proposé pour "}
+              {fmt(post.scheduledAt, "EEEE d MMMM, HH:mm")}
+            </span>
+          </div>
+
+          <p className="mt-4 max-w-[68ch] text-[14px] leading-relaxed whitespace-pre-wrap break-words">{post.caption || <span className="text-ink-3 italic">Pas de texte</span>}</p>
+
+          {(notes.length > 0 || versions.length > 0) && (
+            <div className="mt-6 border-t border-line pt-4">
+              <h2 className="text-[12px] font-medium tracking-wide text-ink-3 uppercase">Historique</h2>
+              <ol className="mt-2 flex flex-col gap-2">
+                {notes.map((n) => (
+                  <li key={n.id} className="flex gap-2 text-[13px]">
+                    <MessageSquare className="mt-0.5 size-3.5 shrink-0 text-ink-3" />
+                    <div className="min-w-0">
+                      <p className="break-words">{n.text}</p>
+                      <p className={cn("text-[11.5px]", n.state === "failed" ? "text-danger" : n.state === "pending" ? "text-review" : "text-ink-3")}>
+                        {fmt(n.at, "d MMM, HH:mm")} ·{" "}
+                        {n.state === "pending" ? "Claude corrige sur ton Mac…" : n.state === "done" ? "corrigé" : `pas corrigé${n.error ? ` : ${n.error}` : ""}`}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              {versions.length > 0 && (
+                <details className="mt-3 text-[12.5px] text-ink-2">
+                  <summary className="cursor-pointer text-ink-3 hover:text-ink">Légendes précédentes ({versions.length})</summary>
+                  <ol className="mt-2 flex flex-col gap-2">
+                    {[...versions].reverse().map((v) => (
+                      <li key={v.at} className="rounded-lg border border-line bg-surface-2/60 p-2.5 whitespace-pre-wrap break-words">
+                        <span className="mb-1 block text-[11px] text-ink-3">jusqu&apos;au {fmt(v.at, "d MMM, HH:mm")}</span>
+                        {v.caption}
+                      </li>
+                    ))}
+                  </ol>
+                </details>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-3 border-t border-line bg-surface/80 px-5 py-4 max-md:px-4">
+          <div className="flex items-end gap-2">
+            <label className="min-w-0 flex-1">
+              <span className="sr-only">Demander une correction à Claude</span>
+              <textarea
+                ref={commentRef}
+                value={note}
+                maxLength={MAX_NOTE}
+                disabled={!!pending}
+                onChange={(e) => setNote(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault();
+                    void send();
+                  } else if (e.key === "Escape") (e.target as HTMLTextAreaElement).blur();
+                }}
+                rows={2}
+                placeholder={pending ? "Claude corrige déjà ce post…" : "Demande une correction à Claude : « raccourcis la légende »…"}
+                className="block w-full resize-none rounded-lg border border-line-strong bg-surface px-3 py-2 text-[13px] outline-none placeholder:text-ink-3 focus:border-accent/60 disabled:opacity-60"
+              />
+            </label>
+            <Button disabled={!note.trim() || sending || !!pending} onClick={send} title="Envoyer à Claude (⌘ Entrée)">
+              {sending ? <Loader2 className="size-4 animate-spin" /> : <MessageSquare className="size-4" />}
+              Envoyer
+            </Button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {late && (
+              <label className="flex w-full items-center gap-2 text-[12.5px] text-danger">
+                Nouvelle date
+                <input
+                  type="datetime-local"
+                  value={when}
+                  onChange={(e) => setWhen(e.target.value)}
+                  className="h-9 rounded-lg border border-line-strong bg-surface px-2 text-[13px] outline-none focus:border-accent/60"
+                />
+              </label>
+            )}
+            <Button
+              variant="primary"
+              disabled={busy || !!pending || (late && !atValid)}
+              onClick={() => onApprove(post, late ? at : undefined)}
+              title={pending ? "Attends la nouvelle version de Claude" : undefined}
+            >
+              <Check className="size-4" strokeWidth={2.4} />
+              Valider
+              {!late && <Kbd>V</Kbd>}
+            </Button>
+
+            <Menu.Root>
+              <Menu.Trigger className="press inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 text-[13.5px] font-medium shadow-card outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent/50">
+                Refaire en…
+                <ChevronDown className="size-3.5 text-ink-3" />
+              </Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Positioner side="top" align="start" sideOffset={6} className="z-50">
+                  <Menu.Popup className="pop min-w-48 rounded-xl border border-line-strong bg-surface p-1 shadow-card outline-none">
+                    <p className="px-2.5 pt-1.5 pb-1 text-[11.5px] text-ink-3">Le Studio s&apos;ouvre avec le sujet du post</p>
+                    {remakeLinks(post).map((l) => (
+                      <Menu.Item key={l.label} render={<Link href={l.href} />} className="flex h-8 items-center rounded-lg px-2.5 text-[13px] outline-none data-[highlighted]:bg-ink/5">
+                        {l.label}
+                      </Menu.Item>
+                    ))}
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+
+            <Button variant="ghost" className="ml-auto" title="Modifier dans l'éditeur" aria-label="Modifier" onClick={() => openComposer({ postId: post.id })}>
+              <Pencil className="size-3.5" />
+              <span className="max-2xl:hidden">Modifier</span>
+            </Button>
+            <Button
+              variant="ghost"
+              title="Supprimer le post"
+              aria-label="Supprimer"
+              className="text-ink-3 hover:text-danger"
+              onClick={() =>
+                deletePost(post.id).then(
+                  () => {
+                    onDeleted();
+                    toast("Post supprimé");
+                  },
+                  (e: Error) => toast.error("Pas supprimé", { description: e.message }),
+                )
+              }
+            >
+              <Trash2 className="size-3.5" />
+              <span className="max-2xl:hidden">Supprimer</span>
+            </Button>
+          </div>
+          <p className="text-[11.5px] text-ink-3 max-2xl:hidden">
+            <Kbd>J</Kbd> <Kbd>K</Kbd> post suivant ou précédent · <Kbd>V</Kbd> valider · <Kbd>C</Kbd> commenter · <Kbd>X</Kbd> sélectionner
+          </p>
+        </div>
+      </div>
+
+      {/* Preview, per account */}
+      <aside className="scroll-thin flex min-h-0 flex-col overflow-y-auto border-l border-line bg-bg-2/60 max-lg:hidden">
+        <div className="sticky top-0 z-10 flex items-center gap-1 border-b border-line bg-bg-2/90 px-4 py-2.5 backdrop-blur">
+          <span className="mr-2 text-[12px] font-medium text-ink-3">Aperçu</span>
+          <div className="flex flex-wrap gap-1">
+            {accounts.map((a) => (
+              <button
+                key={a.id}
+                onClick={() => setPreviewId(a.id)}
+                title={`@${a.handle}`}
+                className={cn("press rounded-full p-0.5 ring-2", preview?.id === a.id ? "ring-accent" : "ring-transparent hover:ring-line-strong")}
+              >
+                <Avatar account={a} size={24} />
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="p-4">
+          {preview && (
+            <div key={preview.id} className="rise mx-auto max-w-[320px]">
+              <PostPreview
+                account={preview}
+                caption={post.caption}
+                media={items[0]}
+                items={items.length > 1 ? items : undefined}
+                date={new Date(post.scheduledAt)}
+                youtube={post.youtube}
+                format={post.format}
+              />
+              <p className="mt-3 text-center text-[11.5px] text-ink-3">
+                {NETWORKS[preview.network].label} · @{preview.handle}
+              </p>
+            </div>
+          )}
+        </div>
+      </aside>
+    </section>
+  );
+}

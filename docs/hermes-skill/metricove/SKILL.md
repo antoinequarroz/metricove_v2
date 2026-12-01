@@ -35,7 +35,7 @@ Toutes les requêtes portent `Authorization: Bearer $METRICOVE_TOKEN`.
    ```bash
    curl -s "$METRICOVE_URL/api/state" -H "Authorization: Bearer $METRICOVE_TOKEN"
    ```
-   Les comptes ont un `id`, un `network` et un `handle`. Les posts ont un `status` : `draft`, `scheduled`, `publishing`, `published` ou `failed`.
+   Les comptes ont un `id`, un `network` et un `handle`. Les posts ont un `status` : `draft`, `review` (à valider par Antoine), `scheduled`, `publishing`, `published` ou `failed`.
 
 2. **Créer ou modifier un post** :
    ```bash
@@ -43,6 +43,7 @@ Toutes les requêtes portent `Authorization: Bearer $METRICOVE_TOKEN`.
      -H "Content-Type: application/json" \
      -d '{"accountIds":["<id>"],"caption":"…","scheduledAt":"2026-11-06T08:00:00+01:00","status":"draft","origin":"hermes"}'
    ```
+   - Un post envoyé en `draft` par un agent arrive **à valider** (`review`) : Antoine le valide dans la page « À valider ». Ajoute `"preparedBy":"Hermes"` pour dire qui l'a préparé.
    - Pour modifier un post, ajoute son `id`.
    - `mediaId` attache une vidéo ou une photo de la bibliothèque (`media[].kind` vaut `video` ou `image`).
    - `"format":"story"` en fait une story Instagram ou Facebook (photo, ou vidéo de 60 secondes au plus). Sans ce champ, c'est une publication dans le fil.

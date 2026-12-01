@@ -611,6 +611,9 @@ export type CaptionRequest = {
   mediaId?: string;
   youtube: boolean;
   result?: { caption: string; youtubeTitle?: string };
+  /** A post waiting for validation whose caption this rewrites (request `noteId` of its review): the server applies the result. */
+  postId?: string;
+  noteId?: string;
 };
 
 /** A post asked from Claude in the Studio: the texts of each slide, and the description. */

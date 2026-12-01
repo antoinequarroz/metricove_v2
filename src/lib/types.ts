@@ -7,7 +7,25 @@ export type YouTubeOptions = {
   privacy: "public" | "unlisted" | "private";
 };
 
-export type PostStatus = "draft" | "scheduled" | "publishing" | "published" | "failed";
+/** "review": prepared by an agent (autopilot, Claude, Hermes), it waits for Antoine to validate it. */
+export type PostStatus = "draft" | "review" | "scheduled" | "publishing" | "published" | "failed";
+
+/** A request Antoine made on a post waiting for validation: Claude rewrites the caption (a Mac "caption" job). */
+export type ReviewNote = {
+  id: string;
+  text: string;
+  at: string;
+  state: "pending" | "done" | "failed";
+  jobId?: string;
+  error?: string;
+};
+
+/** What happened to a post while it waited for validation: requests, and the captions it had before. */
+export type PostReview = {
+  notes: ReviewNote[];
+  /** Earlier captions, oldest first. */
+  versions: { caption: string; at: string }[];
+};
 
 export type Account = {
   id: string;
@@ -85,6 +103,12 @@ export type Post = {
   status: PostStatus;
   /** Who created the post. */
   origin: "manual" | "claude-code" | "hermes";
+  /** Who prepared it, in words ("Autopilote LivreMatch", "Stratégie"…), when an agent did. */
+  preparedBy?: string;
+  /** When the post was first saved. Absent on posts older than this field. */
+  createdAt?: string;
+  /** Requests and earlier captions of a post that waited for validation. */
+  review?: PostReview;
   /** Only used when a YouTube channel is selected. */
   youtube?: YouTubeOptions;
   results?: Record<string, TargetResult>;

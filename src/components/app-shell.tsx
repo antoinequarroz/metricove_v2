@@ -1,7 +1,7 @@
 "use client";
 
 import { postMediaIds } from "@/lib/formats";
-import { CalendarDays, Clapperboard, Users, BarChart3, Settings, Search, Plus, Compass } from "lucide-react";
+import { CalendarDays, Clapperboard, Users, BarChart3, Settings, Search, Plus, Compass, ListChecks } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -17,8 +17,9 @@ import { CommandMenu } from "./command-menu";
 import { VideoPlayer } from "./video-player";
 import { ProjectMark, ProjectSwitcher } from "./projects";
 
-const NAV: { href: string; label: string; Icon: typeof Settings; soon?: boolean; countKey?: "videos" }[] = [
+const NAV: { href: string; label: string; Icon: typeof Settings; soon?: boolean; countKey?: "videos" | "review" }[] = [
   { href: "/calendar", label: "Calendrier", Icon: CalendarDays },
+  { href: "/a-valider", label: "À valider", Icon: ListChecks, countKey: "review" },
   { href: "/videos", label: "Médias", Icon: Clapperboard, countKey: "videos" },
   { href: "/strategy", label: "Stratégie", Icon: Compass },
   { href: "/accounts", label: "Comptes", Icon: Users },
@@ -117,6 +118,9 @@ function Sidebar() {
   const publisher = useStore((s) => s.publisher);
   const integrations = useStore((s) => s.integrations);
   const unused = media.filter((m) => !posts.some((p) => postMediaIds(p).includes(m.id))).length;
+  // Posts of the active project waiting for a decision.
+  const toReview = posts.filter((p) => p.status === "review" && p.accountIds.some((id) => accounts.some((a) => a.id === id))).length;
+  const counts = { videos: unused, review: toReview };
 
   return (
     <aside className="flex w-[248px] shrink-0 flex-col gap-1 px-3 py-3 max-md:hidden">
@@ -161,8 +165,15 @@ function Sidebar() {
               <Icon className={cn("size-4", active ? "text-accent" : "text-ink-3")} strokeWidth={2} />
               {label}
               {soon && <span className="ml-auto text-[10.5px] text-ink-3">Bientôt</span>}
-              {countKey && unused > 0 && (
-                <span className="tabular ml-auto rounded-full bg-accent-soft px-1.5 text-[11px] font-medium text-accent">{unused}</span>
+              {countKey && counts[countKey] > 0 && (
+                <span
+                  className={cn(
+                    "tabular ml-auto rounded-full px-1.5 text-[11px] font-medium",
+                    countKey === "review" ? "bg-review-soft text-review" : "bg-accent-soft text-accent",
+                  )}
+                >
+                  {counts[countKey]}
+                </span>
               )}
             </Link>
           );
