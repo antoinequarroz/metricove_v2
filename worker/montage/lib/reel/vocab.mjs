@@ -515,13 +515,17 @@ export const FONTS = frozen({
     display: { family: "Instrument Serif", spec: "Instrument Serif", css: "font-weight:400;letter-spacing:-0.01em;line-height:1.02" },
     body: { family: "Geist", spec: "Geist:wght@100..900", css: "font-weight:400" },
   },
+  space: {
+    display: { family: "Space Grotesk", spec: "Space Grotesk:wght@300..700", css: "font-weight:700;letter-spacing:-0.025em;line-height:0.98" },
+    body: { family: "Inter", spec: "Inter:wght@100..900", css: "font-weight:400" },
+  },
   sans: {
     display: { family: "Geist", spec: "Geist:wght@100..900", css: "font-weight:700;letter-spacing:-0.03em;line-height:1.02" },
     body: { family: "Geist", spec: "Geist:wght@100..900", css: "font-weight:400" },
   },
 });
 /** Piles de repli (la police du texte d'un style serif prend la pile sans empattement, comme motion.mjs). */
-export const FALLBACK = frozen({ grotesque: "'Helvetica Neue', Arial, sans-serif", serif: "Georgia, 'Times New Roman', serif", sans: "-apple-system, 'Helvetica Neue', Arial, sans-serif" });
+export const FALLBACK = frozen({ grotesque: "'Helvetica Neue', Arial, sans-serif", space: "'Helvetica Neue', Arial, sans-serif", serif: "Georgia, 'Times New Roman', serif", sans: "-apple-system, 'Helvetica Neue', Arial, sans-serif" });
 
 // ─── Libellés et grammaire (prompt.mjs, notes, journal) ─────────────────────────────────────────────────────────────
 

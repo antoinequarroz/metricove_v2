@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import type { Account, Network, Post, TargetResult } from "@/lib/types";
 import { getSetting } from "../db";
+import { isFacebookReel, isYoutubeShort } from "@/lib/formats";
 import { signedCoverUrl, signedMediaUrl } from "../media-url";
 import type { MediaFile, Publisher } from "./types";
 import { fetchTregStats } from "./treg-stats";
@@ -70,7 +71,7 @@ export async function call<T = unknown>(id: string, init: CallInit = {}): Promis
   });
   const text = await res.text();
   if (!res.ok) {
-    if (/quotaExceeded/i.test(text)) throw new Error("Quota YouTube du jour épuisé (app Google partagée de treg). Relancez après 9h, ou branchez votre propre app Google dans treg.");
+    if (/quotaExceeded/i.test(text)) throw new Error("Quota YouTube du jour épuisé. Relancez après 9h (heure de remise à zéro de Google).");
     if (res.status === 409 && /ambiguous/i.test(text)) throw new AmbiguousError(`Plusieurs comptes du même réseau dans la même équipe treg : gardez-en un seul par équipe (${id})`);
     if (res.status === 428) throw new Error(`Compte à reconnecter dans treg (${id.split(".")[0]})`);
     throw new Error(`treg ${res.status} sur ${id} : ${text.slice(0, 300)}`);
@@ -97,7 +98,7 @@ const byNameTeams = new Set<string>();
  * A call to the Facebook Graph API for the team's Page.
  *
  * With `catalog`, treg's catalog entry is tried first, unless the team is known to be ambiguous.
- * On a 409 "ambiguous", the call goes again by tool name, /call/facebook/<path>, which always means
+ * On a 409 "ambiguous", the call goes again by tool name, /call/<page tool>/<path>, which always means
  * the Page connection, and the team is remembered so the next calls skip the failing attempt.
  * Without `catalog` (stories have no catalog entry), the call goes by tool name directly.
  */
@@ -111,7 +112,24 @@ export async function graph<T = unknown>(path: string, init: CallInit & { catalo
       byNameTeams.add(team);
     }
   }
-  return call<T>(`facebook/${path}`, rest);
+  return call<T>(`${await pageToolName()}/${path}`, rest);
+}
+
+/** Per team, the name of the treg tool of the chosen Page connection ("facebook", "facebook-livrematch"...). */
+const pageTools = new Map<string, string>();
+
+/**
+ * treg names each connection's tool after the connection. The first Page connection of a team is often
+ * just "facebook", but a later one gets its own name, and "facebook/<path>" then means the catalog,
+ * which treg refuses as ambiguous.
+ */
+async function pageToolName(): Promise<string> {
+  const known = pageTools.get(team);
+  if (known) return known;
+  const all = await connections();
+  const name = (all && pickFacebook(all, getSetting<string>(facebookSettingKey(team)))?.name) || "facebook";
+  if (all) pageTools.set(team, name);
+  return name;
 }
 
 /** Facebook answers errors as { error: { message, error_user_msg } } inside treg's own message. */
@@ -195,6 +213,8 @@ async function facebookPageId(): Promise<string | undefined> {
   if (all.filter(onGraph).length > 1) byNameTeams.add(team);
   else byNameTeams.delete(team);
   const fb = pickFacebook(all, getSetting<string>(facebookSettingKey(team)));
+  if (fb?.name) pageTools.set(team, fb.name);
+  else pageTools.delete(team);
   return fb && connRef(fb);
 }
 
@@ -342,11 +362,84 @@ const readers: Record<Network, () => Promise<Account | undefined>> = {
 /* ---------- Publishing, one function per network ---------- */
 
 type Ctx = { post: Post; account: Account; media?: MediaFile; /** Every media of a carousel, in order. */ items?: MediaFile[] };
-type Out = { externalId?: string };
+type Out = { externalId?: string; note?: string };
 
 /** LinkedIn's "little text" format needs these characters escaped. */
 const linkedinText = (s: string) => s.replace(/[\\()[\]{}<>@|~_*]/g, (c) => `\\${c}`);
 const LINKEDIN_HEADERS = { "LinkedIn-Version": "202601", "X-Restli-Protocol-Version": "2.0.0" };
+
+/* ---------- Thumbnails ---------- */
+
+/** The cover image of a video, read from disk, when there is one. */
+async function coverBytes(media: MediaFile): Promise<{ bytes: Buffer; mime: string } | undefined> {
+  if (!media.cover) return undefined;
+  const bytes = await fs.readFile(media.cover).catch(() => undefined);
+  if (!bytes?.length) return undefined;
+  return { bytes, mime: bytes[0] === 0xff && bytes[1] === 0xd8 ? "image/jpeg" : "image/png" };
+}
+
+/**
+ * The video is already published when its thumbnail goes: a refused thumbnail must never mark the
+ * post failed (a retry would publish the video twice). It is reported as a note on the result.
+ */
+async function withThumbnail(out: Out, network: string, set: () => Promise<void>): Promise<Out> {
+  try {
+    await set();
+    return out;
+  } catch (e) {
+    const reason = (e as Error).message.slice(0, 300);
+    console.warn(`[treg] ${network} thumbnail: ${reason}`);
+    return { ...out, note: `Publié sans la miniature : ${reason}` };
+  }
+}
+
+const YOUTUBE_THUMB_MAX = 2 * 1024 * 1024;
+
+/** YouTube's custom thumbnail (thumbnails.set), sent through treg by the API's address. */
+async function youtubeThumbnail(videoId: string, cover: { bytes: Buffer; mime: string }) {
+  if (cover.bytes.length > YOUTUBE_THUMB_MAX) throw new Error("YouTube refuse les miniatures de plus de 2 Mo : refaites la couverture en JPEG plus léger.");
+  const url = `https://youtube.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(videoId)}&uploadType=media`;
+  const res = await fetch(`${base()}/call/${url}`, {
+    method: "POST",
+    headers: { "X-Treg-Token": token(), "Content-Type": cover.mime },
+    body: cover.bytes as BodyInit,
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (res.ok) return;
+  const text = (await res.text().catch(() => "")).slice(0, 300);
+  // Custom thumbnails need a channel verified by phone (youtube.com/verify).
+  if (res.status === 403 && /permission|verif|forbidden/i.test(text)) throw new Error("YouTube n'autorise pas encore les miniatures sur cette chaîne : vérifiez-la par téléphone sur youtube.com/verify.");
+  throw new Error(`YouTube a refusé la miniature (${res.status})${text ? ` : ${text}` : ""}`);
+}
+
+/**
+ * The preferred thumbnail of a Page video or Reel (POST /{video}/thumbnails, image as a file).
+ * Facebook may still be processing a video it just received: a refusal is tried again a few times.
+ */
+async function facebookThumbnail(videoId: string, cover: { bytes: Buffer; mime: string }) {
+  for (let i = 0; ; i++) {
+    try {
+      return await facebookThumbnailOnce(videoId, cover);
+    } catch (e) {
+      if (i >= 3) throw e;
+      await sleep(20_000);
+    }
+  }
+}
+
+async function facebookThumbnailOnce(videoId: string, cover: { bytes: Buffer; mime: string }) {
+  const form = new FormData();
+  form.set("source", new Blob([cover.bytes as BlobPart], { type: cover.mime }), cover.mime === "image/png" ? "cover.png" : "cover.jpg");
+  form.set("is_preferred", "true");
+  const res = await fetch(`${base()}/call/${await pageToolName()}/${videoId}/thumbnails`, {
+    method: "POST",
+    headers: { "X-Treg-Token": token() },
+    body: form,
+    signal: AbortSignal.timeout(120_000),
+  });
+  const text = await res.text().catch(() => "");
+  if (!res.ok || /"success"\s*:\s*false/.test(text)) throw new Error(facebookReason(new Error(`Facebook a refusé la miniature (${res.status}) : ${text.slice(0, 300)}`)));
+}
 
 /* ---------- Facebook stories ---------- */
 
@@ -367,25 +460,50 @@ async function facebookPhotoStory(page: string, media: MediaFile): Promise<Out> 
   return { externalId: data.post_id ?? photo.id };
 }
 
-/** A video story, in Facebook's three steps: open an upload, hand over the video, publish. */
-async function facebookVideoStory(page: string, media: MediaFile): Promise<Out> {
-  const { data: start } = await graph<{ video_id?: string; upload_url?: string }>(`${page}/video_stories`, { method: "POST", body: { upload_phase: "start" } });
-  if (!start.video_id || !start.upload_url) throw new Error("Facebook n'a pas ouvert l'envoi de la story");
-  // Facebook downloads the video itself from our signed link. The upload host (rupload.facebook.com) wants
-  // the Page's key, which only treg holds: the call goes through the team's "facebook-rupload" treg tool
-  // (see docs/TREG.md for the one command that creates it).
-  const res = await fetch(`${base()}/call/${RUPLOAD_TOOL}${new URL(start.upload_url).pathname}`, {
+/** The team has no "facebook-rupload" treg tool: Facebook's video upload host can't be reached. */
+class NoRuploadTool extends Error {}
+
+/**
+ * Hands a video over to Facebook's upload host, for a story or a Reel.
+ * Facebook downloads the video itself from our signed link. The upload host (rupload.facebook.com) wants
+ * the Page's key, which only treg holds: the call goes through the team's "facebook-rupload" treg tool
+ * (see docs/TREG.md for the one command that creates it).
+ */
+async function rupload(uploadUrl: string, media: MediaFile, what: "story" | "reel") {
+  const res = await fetch(`${base()}/call/${RUPLOAD_TOOL}${new URL(uploadUrl).pathname}`, {
     method: "POST",
     headers: { "X-Treg-Token": token(), file_url: signedMediaUrl(media.id) },
     signal: AbortSignal.timeout(300_000),
   });
   const text = await res.text();
   if (!res.ok || !/"success"\s*:\s*true/.test(text)) {
-    console.error(`[treg] facebook story upload ${res.status}: ${text.slice(0, 300)}`);
+    console.error(`[treg] facebook ${what} upload ${res.status}: ${text.slice(0, 300)}`);
     if (res.status === 404 || /not found|unknown tool|no such tool|no tool/i.test(text))
-      throw new Error(`Les stories vidéo Facebook demandent un réglage de plus dans treg (outil « ${RUPLOAD_TOOL} », voir docs/TREG.md). Les stories photo marchent sans.`);
-    throw new Error(`Facebook n'a pas pu recevoir la vidéo de la story (${res.status})`);
+      throw new NoRuploadTool(`Les stories vidéo Facebook demandent un réglage de plus dans treg (outil « ${RUPLOAD_TOOL} », voir docs/TREG.md). Les stories photo marchent sans.`);
+    throw new Error(`Facebook n'a pas pu recevoir la vidéo ${what === "story" ? "de la story" : "du Reel"} (${res.status})`);
   }
+}
+
+/** A Reel on the Page, in the same three steps as a video story. */
+async function facebookReel(page: string, post: Post, media: MediaFile): Promise<Out> {
+  const { data: start } = await graph<{ video_id?: string; upload_url?: string }>(`${page}/video_reels`, { method: "POST", body: { upload_phase: "start" } });
+  if (!start.video_id || !start.upload_url) throw new Error("Facebook n'a pas ouvert l'envoi du Reel");
+  await rupload(start.upload_url, media, "reel");
+  const { data } = await graph<{ success?: boolean; post_id?: string }>(`${page}/video_reels`, {
+    method: "POST",
+    body: { upload_phase: "finish", video_id: start.video_id, video_state: "PUBLISHED", description: post.caption },
+  });
+  if (data.success === false) throw new Error("Facebook n'a pas publié le Reel");
+  const out = { externalId: data.post_id ?? start.video_id };
+  const cover = await coverBytes(media);
+  return cover ? withThumbnail(out, "facebook", () => facebookThumbnail(start.video_id!, cover)) : out;
+}
+
+/** A video story, in Facebook's three steps: open an upload, hand over the video, publish. */
+async function facebookVideoStory(page: string, media: MediaFile): Promise<Out> {
+  const { data: start } = await graph<{ video_id?: string; upload_url?: string }>(`${page}/video_stories`, { method: "POST", body: { upload_phase: "start" } });
+  if (!start.video_id || !start.upload_url) throw new Error("Facebook n'a pas ouvert l'envoi de la story");
+  await rupload(start.upload_url, media, "story");
   const { data } = await graph<{ success?: boolean; post_id?: string }>(`${page}/video_stories`, {
     method: "POST",
     body: { upload_phase: "finish", video_id: start.video_id },
@@ -554,6 +672,15 @@ const publishers: Record<Network, (c: Ctx) => Promise<Out>> = {
         });
         return { externalId: data.post_id ?? data.id };
       }
+      // A vertical video of 3 to 90 seconds goes out as a Reel. Without the rupload tool, as a plain video.
+      if (media?.path && isFacebookReel({ kind: media.kind, aspect: media.aspect ?? "16:9", duration: media.duration ?? 0 })) {
+        try {
+          return await facebookReel(page, post, media);
+        } catch (e) {
+          if (!(e instanceof NoRuploadTool)) throw e;
+          console.warn(`[treg] no ${RUPLOAD_TOOL} tool in team ${team}: the Reel goes out as a plain Page video`);
+        }
+      }
       if (media?.path) {
         const { data } = await graph<{ id: string }>(`${page}/videos`, {
           catalog: "facebook.facebook.page.video.create",
@@ -562,7 +689,8 @@ const publishers: Record<Network, (c: Ctx) => Promise<Out>> = {
           query: { fields: "id,permalink_url" },
           body: { file_url: signedMediaUrl(media.id), description: post.caption, title: post.youtube?.title, published: true },
         });
-        return { externalId: data.id };
+        const cover = await coverBytes(media);
+        return cover && data.id ? await withThumbnail({ externalId: data.id }, "facebook", () => facebookThumbnail(data.id, cover)) : { externalId: data.id };
       }
       const { data } = await graph<{ id: string }>(`${page}/feed`, {
         catalog: "facebook.facebook.page.post.create",
@@ -625,7 +753,8 @@ const publishers: Record<Network, (c: Ctx) => Promise<Out>> = {
 
   async youtube({ post, media }) {
     if (!media?.path) throw new Error("YouTube exige une vidéo");
-    const short = post.youtube?.format === "short";
+    // A post made before the YouTube channel was added has no YouTube options: the video decides.
+    const short = post.youtube ? post.youtube.format === "short" : isYoutubeShort({ kind: media.kind, aspect: media.aspect ?? "16:9", duration: media.duration ?? 0 });
     const title = (post.youtube?.title || post.caption.split("\n")[0] || "Vidéo").slice(0, 100);
     const description = short && !/#shorts/i.test(post.caption) ? `${post.caption}\n\n#Shorts` : post.caption;
     const { headers } = await call("youtube.youtube.video.upload", {
@@ -643,56 +772,23 @@ const publishers: Record<Network, (c: Ctx) => Promise<Out>> = {
     const res = await put(session, bytes, { "Content-Type": media.mime });
     const text = await res.text();
     if (!res.ok) throw new Error(`Envoi de la vidéo à YouTube refusé (${res.status}) : ${text.slice(0, 200)}`);
-    return { externalId: (JSON.parse(text) as { id?: string }).id };
+    const id = (JSON.parse(text) as { id?: string }).id;
+    const cover = await coverBytes(media);
+    return cover && id ? withThumbnail({ externalId: id }, "youtube", () => youtubeThumbnail(id, cover)) : { externalId: id };
   },
 
-  // TikTok only lets audited apps publish directly. treg's app isn't yet, so the video
-  // goes to the TikTok inbox: the creator adds the caption and posts it from the app.
-  async tiktok({ media }) {
+  // TikTok publishes directly (with the caption) only from apps it has audited. treg's app isn't
+  // yet: TikTok then answers unaudited_client_can_only_post_to_private_accounts, and the video
+  // goes to the TikTok inbox instead, where the creator pastes the caption and posts it from the app.
+  // Direct publication is tried again once a day, so captions come back by themselves after the audit.
+  async tiktok({ post, media }) {
     if (!media?.path) throw new Error("TikTok exige une vidéo");
     const bytes = await fs.readFile(media.path);
-    const MB = 1024 * 1024;
-    const chunk = bytes.length <= 64 * MB ? bytes.length : 10 * MB;
-    const count = Math.max(1, Math.floor(bytes.length / chunk));
-    const { data: init } = await call<{ data?: { publish_id: string; upload_url: string }; error?: { code?: string; message?: string } }>("tiktok.tiktok.video.inbox.init", {
-      method: "POST",
-      headers: { "Content-Type": "application/json; charset=UTF-8" },
-      body: { source_info: { source: "FILE_UPLOAD", video_size: bytes.length, chunk_size: chunk, total_chunk_count: count } },
-    });
-    if (init.error?.code && init.error.code !== "ok") {
-      if (/pending_share|spam_risk/i.test(init.error.code)) throw new Error("TikTok refuse un nouvel envoi : trop de vidéos attendent déjà dans ton app TikTok. Finalise-les ou supprime-les, puis relance.");
-      throw new Error(`TikTok a refusé l'envoi : ${init.error.code}${init.error.message ? ` (${init.error.message})` : ""}`);
+    if (Date.now() >= tiktokDirectRetryAt) {
+      const direct = await tiktokDirect(post, bytes);
+      if (direct) return direct;
     }
-    if (!init.data?.upload_url) throw new Error(`TikTok a refusé l'envoi : ${init.error?.message ?? "réponse inattendue"}`);
-    for (let i = 0; i < count; i++) {
-      const start = i * chunk;
-      const end = i === count - 1 ? bytes.length - 1 : start + chunk - 1; // the last chunk takes the rest
-      const res = await put(init.data.upload_url, bytes.subarray(start, end + 1), { "Content-Type": "video/mp4", "Content-Range": `bytes ${start}-${end}/${bytes.length}` });
-      if (!res.ok) {
-        const text = (await res.text().catch(() => "")).slice(0, 300);
-        console.error(`[treg] tiktok upload ${res.status} on ${new URL(init.data.upload_url).host}: ${text}`);
-        throw new Error(
-          res.status === 404
-            ? "TikTok a refusé l'envoi (404). Ça arrive quand la même vidéo attend déjà dans ton app TikTok : finalise-la ou supprime-la, puis relance."
-            : `Envoi de la vidéo à TikTok refusé (${res.status})${text ? ` : ${text}` : ""}`,
-        );
-      }
-    }
-    // TikTok sometimes takes several minutes. The file is already uploaded, so after the wait it
-    // counts as sent: marking it failed would make a retry send a duplicate to the inbox.
-    for (let i = 0; i < 30; i++) {
-      await sleep(10_000);
-      const { data: s } = await call<{ data?: { status?: string; fail_reason?: string } }>("tiktok.tiktok.publish.status", {
-        method: "POST",
-        headers: { "Content-Type": "application/json; charset=UTF-8" },
-        body: { publish_id: init.data.publish_id },
-      });
-      const status = s.data?.status;
-      if (status === "SEND_TO_USER_INBOX" || status === "PUBLISH_COMPLETE") return { externalId: `inbox:${init.data.publish_id}` };
-      if (status === "FAILED") throw new Error(`TikTok a refusé la vidéo : ${s.data?.fail_reason ?? "raison inconnue"}`);
-    }
-    console.warn(`[treg] tiktok ${init.data.publish_id} still processing after 5 min, counted as sent to the inbox`);
-    return { externalId: `inbox:${init.data.publish_id}` };
+    return tiktokInbox(bytes);
   },
 
   async x({ post }) {
@@ -751,6 +847,140 @@ async function syncAll() {
   }
 }
 
+/* ---------- TikTok ---------- */
+
+type TikTokInit = { data?: { publish_id: string; upload_url: string }; error?: { code?: string; message?: string } };
+const TIKTOK_JSON = { "Content-Type": "application/json; charset=UTF-8" };
+
+/** When to try direct publication again, after TikTok refused it to treg's unaudited app. */
+let tiktokDirectRetryAt = 0;
+const unaudited = (text = "") => /unaudited_client/i.test(text);
+
+function tiktokChunks(size: number) {
+  const MB = 1024 * 1024;
+  const chunk = size <= 64 * MB ? size : 10 * MB;
+  return { chunk, count: Math.max(1, Math.floor(size / chunk)) };
+}
+
+function tiktokInitError(init: TikTokInit) {
+  if (init.error?.code && init.error.code !== "ok") {
+    if (/pending_share|spam_risk/i.test(init.error.code)) return new Error("TikTok refuse un nouvel envoi : trop de vidéos attendent déjà dans ton app TikTok. Finalise-les ou supprime-les, puis relance.");
+    return new Error(`TikTok a refusé l'envoi : ${init.error.code}${init.error.message ? ` (${init.error.message})` : ""}`);
+  }
+  if (!init.data?.upload_url) return new Error(`TikTok a refusé l'envoi : ${init.error?.message ?? "réponse inattendue"}`);
+}
+
+async function tiktokUpload(uploadUrl: string, bytes: Uint8Array) {
+  const { chunk, count } = tiktokChunks(bytes.length);
+  for (let i = 0; i < count; i++) {
+    const start = i * chunk;
+    const end = i === count - 1 ? bytes.length - 1 : start + chunk - 1; // the last chunk takes the rest
+    const res = await put(uploadUrl, bytes.subarray(start, end + 1), { "Content-Type": "video/mp4", "Content-Range": `bytes ${start}-${end}/${bytes.length}` });
+    if (!res.ok) {
+      const text = (await res.text().catch(() => "")).slice(0, 300);
+      console.error(`[treg] tiktok upload ${res.status} on ${new URL(uploadUrl).host}: ${text}`);
+      throw new Error(
+        res.status === 404
+          ? "TikTok a refusé l'envoi (404). Ça arrive quand la même vidéo attend déjà dans ton app TikTok : finalise-la ou supprime-la, puis relance."
+          : `Envoi de la vidéo à TikTok refusé (${res.status})${text ? ` : ${text}` : ""}`,
+      );
+    }
+  }
+}
+
+type TikTokStatus = { data?: { status?: string; fail_reason?: string; publicaly_available_post_id?: (string | number)[] } };
+
+/**
+ * Waits for TikTok to process an uploaded video. The file is already uploaded, so a status call
+ * that fails (treg or TikTok briefly unavailable) is retried, and after the wait the video counts
+ * as sent: marking it failed would make a retry send a duplicate.
+ */
+async function tiktokWait(publishId: string, done: string[]) {
+  for (let i = 0; i < 30; i++) {
+    await sleep(10_000);
+    let s: TikTokStatus;
+    try {
+      s = (await call<TikTokStatus>("tiktok.tiktok.publish.status", { method: "POST", headers: TIKTOK_JSON, body: { publish_id: publishId } })).data;
+    } catch (e) {
+      console.warn(`[treg] tiktok status ${publishId}: ${(e as Error).message.slice(0, 200)}`);
+      continue;
+    }
+    const status = s.data?.status;
+    if (status && done.includes(status)) return s.data;
+    if (status === "FAILED") throw new Error(`TikTok a refusé la vidéo : ${s.data?.fail_reason ?? "raison inconnue"}`);
+  }
+  console.warn(`[treg] tiktok ${publishId} still processing after 5 min, counted as sent`);
+  return undefined;
+}
+
+/**
+ * Publishes on the profile with the caption. Returns undefined when TikTok refuses because treg's
+ * app isn't audited yet: nothing was uploaded then, and the caller falls back to the inbox.
+ */
+async function tiktokDirect(post: Post, bytes: Uint8Array) {
+  // TikTok requires reading the creator's options right before a direct publication.
+  type Info = { data?: { privacy_level_options?: string[]; comment_disabled?: boolean; duet_disabled?: boolean; stitch_disabled?: boolean } };
+  const info = await call<Info>("tiktok.tiktok.creator.info", { method: "POST", body: {}, headers: TIKTOK_JSON }).then((r) => r.data, () => ({}) as Info);
+  const options = info.data?.privacy_level_options ?? [];
+  if (!options.includes("PUBLIC_TO_EVERYONE")) return undefined;
+  const { chunk, count } = tiktokChunks(bytes.length);
+  let init: TikTokInit;
+  try {
+    init = (
+      await call<TikTokInit>("tiktok.tiktok.video.publish.init", {
+        method: "POST",
+        headers: TIKTOK_JSON,
+        body: {
+          post_info: {
+            title: post.caption.slice(0, 2200),
+            privacy_level: "PUBLIC_TO_EVERYONE",
+            disable_comment: !!info.data?.comment_disabled,
+            disable_duet: !!info.data?.duet_disabled,
+            disable_stitch: !!info.data?.stitch_disabled,
+            // Videos rendered by Claude Code (AI voice and images) carry TikTok's "AI-generated" label.
+            is_aigc: post.origin === "claude-code",
+          },
+          source_info: { source: "FILE_UPLOAD", video_size: bytes.length, chunk_size: chunk, total_chunk_count: count },
+        },
+      })
+    ).data;
+  } catch (e) {
+    init = { error: { code: "treg_error", message: (e as Error).message } };
+  }
+  // Nothing is uploaded until init succeeds: any refusal here falls back to the inbox, as before.
+  const error = tiktokInitError(init);
+  if (error) {
+    const reason = `${init.error?.code ?? ""} ${init.error?.message ?? ""}`;
+    if (unaudited(reason)) {
+      tiktokDirectRetryAt = Date.now() + 24 * 3600_000;
+      console.log("[treg] tiktok: direct publication refused (treg app not audited yet), sending to the inbox");
+    } else console.warn(`[treg] tiktok: direct publication refused (${reason.trim().slice(0, 200)}), sending to the inbox`);
+    return undefined;
+  }
+  await tiktokUpload(init.data!.upload_url, bytes);
+  const done = await tiktokWait(init.data!.publish_id, ["PUBLISH_COMPLETE"]);
+  const id = done?.publicaly_available_post_id?.[0];
+  return { externalId: id ? String(id) : `publish:${init.data!.publish_id}` };
+}
+
+/**
+ * Sends the video to the creator's TikTok inbox. No caption or setting can go with it: the caption
+ * and the "AI-generated" label are set in the TikTok app before posting.
+ */
+async function tiktokInbox(bytes: Uint8Array) {
+  const { chunk, count } = tiktokChunks(bytes.length);
+  const { data: init } = await call<TikTokInit>("tiktok.tiktok.video.inbox.init", {
+    method: "POST",
+    headers: TIKTOK_JSON,
+    body: { source_info: { source: "FILE_UPLOAD", video_size: bytes.length, chunk_size: chunk, total_chunk_count: count } },
+  });
+  const error = tiktokInitError(init);
+  if (error) throw error;
+  await tiktokUpload(init.data!.upload_url, bytes);
+  await tiktokWait(init.data!.publish_id, ["SEND_TO_USER_INBOX", "PUBLISH_COMPLETE"]);
+  return { externalId: `inbox:${init.data!.publish_id}` };
+}
+
 async function publishAll(self: Publisher, post: Post, accounts: Account[], media?: MediaFile, items?: MediaFile[]) {
   {
     const at = () => new Date().toISOString();
@@ -764,7 +994,7 @@ async function publishAll(self: Publisher, post: Post, accounts: Account[], medi
         team = a.providerKind.slice(5);
         try {
           const out = await publishers[a.network]({ post, account: a, media, items });
-          results[a.id] = { status: "published", externalId: out.externalId, at: at() };
+          results[a.id] = { status: "published", externalId: out.externalId, note: out.note, at: at() };
         } catch (e) {
           results[a.id] = { status: "failed", error: (e as Error).message, at: at() };
         }

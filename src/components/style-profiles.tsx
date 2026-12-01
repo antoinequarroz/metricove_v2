@@ -315,7 +315,7 @@ function References({ project, profile, draft, setDraft, hooks }: { project: Pro
   );
 }
 
-const FONT_NAME = { serif: "Serif", sans: "Sans", grotesque: "Grotesque" } as const;
+const FONT_NAME = { serif: "Serif", sans: "Sans", grotesque: "Grotesque", space: "Tech" } as const;
 
 /** A charte (PDF, images, the website) read by Claude, turned into a look for this profile. */
 function CharteImport({ project, draft, setDraft, fonts }: { project: Project; draft: Draft; setDraft: React.Dispatch<React.SetStateAction<Draft>>; fonts: Fonts | null }) {

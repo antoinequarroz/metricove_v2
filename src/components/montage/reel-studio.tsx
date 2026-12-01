@@ -73,7 +73,7 @@ const PACES = [
   { value: "normal", label: "Normal" },
   { value: "fast", label: "Vif" },
 ];
-const FONT_NAME: Record<Look["font"], string> = { serif: "Élégant", sans: "Net", grotesque: "Grotesque" };
+const FONT_NAME: Record<Look["font"], string> = { serif: "Élégant", sans: "Net", grotesque: "Grotesque", space: "Tech" };
 
 function readStored(): Stored | null {
   try {

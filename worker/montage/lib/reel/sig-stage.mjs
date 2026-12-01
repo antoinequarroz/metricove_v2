@@ -26,7 +26,7 @@ export const SIG_PLUGINS = Object.freeze([
 ]);
 
 /** Les axes variables de la police des titres (fichiers de Google Fonts) : l'accroche « gonfle » ses lettres. */
-const VF = { grotesque: { wght: [200, 800], wdth: [75, 100] }, sans: { wght: [100, 900] }, serif: null };
+const VF = { grotesque: { wght: [200, 800], wdth: [75, 100] }, space: { wght: [300, 700] }, sans: { wght: [100, 900] }, serif: null };
 
 // ─── Couleurs ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -611,7 +611,7 @@ export async function stageSignature(cfg, plan, hfDir, { safe = false, notes = [
   // Fichiers.
   const libs = copyGsap(cfg, assets, notes);
   const fonts = await copyFonts(cfg, look, assets, notes);
-  const key = ["grotesque", "serif", "sans"].includes(look.font) ? look.font : "grotesque";
+  const key = ["grotesque", "serif", "sans", "space"].includes(look.font) ? look.font : "grotesque";
   const vf = /Plateau Display/.test(fonts.display) ? VF[key] : null;
   fonts.vf = vf ? { w: Math.min(800, vf.wght[1]), wd: vf.wdth ? 90 : 0 } : null;
   if (logo) writeFileSync(join(assets, `logo.${logo.ext}`), logo.buf);

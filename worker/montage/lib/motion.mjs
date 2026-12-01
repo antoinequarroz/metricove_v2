@@ -129,10 +129,11 @@ export function cleanMotion(m = {}) {
     look: {
       theme,
       accent: hex(l.accent, "#ff5a1f"),
-      font: pick(l.font, ["serif", "sans", "grotesque"], "sans"),
+      font: pick(l.font, ["serif", "sans", "grotesque", "space"], "sans"),
       fields: theme === "custom" ? (fields.length ? fields : [{ bg: "#15161f", ink: "#f7f5ed" }]) : [],
       grid: l.grid === true,
       pill: l.pill === true,
+      halo: l.halo === true,
       align: pick(l.align, ["left", "center"], "left"),
       valign: pick(l.valign, ["top", "middle", "bottom"], "middle"),
       grain: l.grain === true,
@@ -173,12 +174,16 @@ const FONTS = {
     display: { family: "Instrument Serif", spec: "Instrument Serif", css: "font-weight:400;letter-spacing:-0.01em;line-height:1.02" },
     body: { family: "Geist", spec: "Geist:wght@100..900", css: "font-weight:400" },
   },
+  space: {
+    display: { family: "Space Grotesk", spec: "Space Grotesk:wght@300..700", css: "font-weight:700;letter-spacing:-0.025em;line-height:0.98" },
+    body: { family: "Inter", spec: "Inter:wght@100..900", css: "font-weight:400" },
+  },
   sans: {
     display: { family: "Geist", spec: "Geist:wght@100..900", css: "font-weight:700;letter-spacing:-0.03em;line-height:1.02" },
     body: { family: "Geist", spec: "Geist:wght@100..900", css: "font-weight:400" },
   },
 };
-const FALLBACK = { grotesque: "'Helvetica Neue', Arial, sans-serif", serif: "Georgia, 'Times New Roman', serif", sans: "-apple-system, 'Helvetica Neue', Arial, sans-serif" };
+const FALLBACK = { grotesque: "'Helvetica Neue', Arial, sans-serif", space: "'Helvetica Neue', Arial, sans-serif", serif: "Georgia, 'Times New Roman', serif", sans: "-apple-system, 'Helvetica Neue', Arial, sans-serif" };
 
 /** Taille du gros texte : il doit tenir en 5 lignes au plus, sans couper un mot. */
 function titleSize(title, condensed) {
@@ -236,16 +241,28 @@ export function motionPage(motion, fonts = { display: [], body: [] }, gsap = GSA
     // Le mot en couleur prend la couleur de marque ; si elle est celle du texte, il est souligné.
     const hl = c.mark === c.ink ? `box-shadow:inset 0 -0.08em 0 ${c.ink}` : `color:${c.mark}`;
     let counted = false;
-    const word = (w) => {
+    const word = (w, end = false) => {
       const inner = an.enter === "type" ? [...w].map((ch) => `<span class="l">${E(ch)}</span>`).join("") : E(w);
       const num = an.count && !counted && /^\d{1,6}$/.test(w.replace(/[%+.,!?]+$/, "")) ? w.match(/^\d+/)[0] : "";
       if (num) counted = true;
       // Le compteur garde la largeur de sa valeur finale (le texte ne bouge pas pendant qu'il monte) et part de 0.
       const cnt = num ? `<span class="cnt" data-to="${num}" style="min-width:${num.length}ch">0</span>${E(w.slice(num.length))}` : "";
       const body = num ? (an.enter === "type" ? `<span class="l">${cnt}</span>` : cnt) : inner;
-      return `<span class="m"><span class="w"${marked.has(bare(w)) ? ` style="${hl}"` : ""}>${body}</span></span>`;
+      return `<span class="m"><span class="w"${marked.has(bare(w)) ? ` style="${hl}"` : end ? ` style="color:${tint}"` : ""}>${body}</span></span>`;
     };
-    const words = s.title.split("\n").map((line) => line.split(/\s+/).filter(Boolean).map(word).join(" ")).join("<br>");
+    // Avec le halo, sans mot choisi : la fin du titre (dernière ligne, dernière phrase, sinon dernier mot) est en couleur.
+    const toks = s.title.split("\n").map((line) => line.split(/\s+/).filter(Boolean));
+    const flat = toks.flat();
+    let from = Infinity;
+    if (look.halo && !marked.size && flat.length > 1 && c.mark !== c.ink) {
+      const end = flat.slice(0, -1).findLastIndex((w) => /[.?!…:]$/.test(w));
+      from = toks.length > 1 && toks.at(-1).length ? flat.length - toks.at(-1).length : end >= 0 ? end + 1 : flat.length - 1;
+      // Un « ? » ou un « ! » seul (espace française) va avec le mot qui le précède.
+      while (from > 0 && from < flat.length && flat.slice(from).every((w) => !bare(w))) from--;
+    }
+    const tint = c.mark === look.accent && isDark(typeof c.bg === "string" && HEX.test(c.bg) ? c.bg : "#ffffff") && look.halo ? mix(look.accent, [255, 255, 255], 0.42) : c.mark;
+    let seen = 0;
+    const words = toks.map((line) => line.map((w) => word(w, seen++ >= from)).join(" ")).join("<br>");
     const decor = an.decor === "ring" ? `<div class="orb" style="border-color:${c.mark}"></div>`
       : an.decor === "dots" ? `<div class="dots" style="background-image:radial-gradient(${c.mark} 5px, transparent 6px)"></div>`
       : an.decor === "bars" ? `<div class="stripes">${[0, 1, 2].map((k) => `<i style="background:${c.mark};top:${k * 150}px"></i>`).join("")}</div>`
@@ -254,7 +271,7 @@ export function motionPage(motion, fonts = { display: [], body: [] }, gsap = GSA
     const sig = look.handle || look.logo ? `<div class="sig" style="color:${c.sub}">${look.logo ? `<img src="${look.logo}" alt="">` : ""}${look.handle ? `<span>${E(look.handle)}</span>` : ""}</div>` : "";
     const bars = n > 1 ? `<div class="bars">${scenes.map((_, k) => `<i style="background:${alpha(HEX.test(c.line) ? c.line : "#ffffff", 0.22)}"><b style="background:${c.ink};transform:scaleX(${k < i ? 1 : 0})"></b></i>`).join("")}</div>` : "";
     els.push(`<div id="s${i}" class="clip scene" data-start="${f(on)}" data-duration="${f(total - on)}" data-track-index="${i}" style="z-index:${i + 1};background:${c.bg};color:${c.ink}">
-${c.glow ? `<div class="glow" style="background:radial-gradient(circle at 90% 0%, ${alpha(look.accent, look.theme === "night" ? 0.26 : 0.16)}, ${alpha(look.accent, 0)} 60%)"></div>` : ""}${look.grid ? `<div class="grid" style="background-image:linear-gradient(${alpha(HEX.test(c.line) ? c.line : "#ffffff", 0.09)} 2px, transparent 2px),linear-gradient(90deg, ${alpha(HEX.test(c.line) ? c.line : "#ffffff", 0.09)} 2px, transparent 2px)"></div>` : ""}
+${look.halo && HEX.test(c.bg) ? `<div class="glow" style="background:radial-gradient(circle at 95% 100%, ${alpha(look.accent, isDark(c.bg) ? 0.3 : 0.18)}, ${alpha(look.accent, 0)} 55%),radial-gradient(circle at 5% 0%, ${alpha(look.accent, isDark(c.bg) ? 0.12 : 0.07)}, ${alpha(look.accent, 0)} 45%)"></div>` : c.glow ? `<div class="glow" style="background:radial-gradient(circle at 90% 0%, ${alpha(look.accent, look.theme === "night" ? 0.26 : 0.16)}, ${alpha(look.accent, 0)} 60%)"></div>` : ""}${look.grid ? `<div class="grid" style="background-image:linear-gradient(${alpha(HEX.test(c.line) ? c.line : "#ffffff", 0.09)} 2px, transparent 2px),linear-gradient(90deg, ${alpha(HEX.test(c.line) ? c.line : "#ffffff", 0.09)} 2px, transparent 2px)"></div>` : ""}
 ${art ? "" : decor}${!art && s.layer ? `<div class="layer" id="x${i}"></div>` : ""}
 ${look.grain ? `<div class="grain"></div>` : ""}${bars}
 ${art ? `<div class="art"></div>` : `<div class="box ${look.valign}${center ? " center" : ""}">${pill}
