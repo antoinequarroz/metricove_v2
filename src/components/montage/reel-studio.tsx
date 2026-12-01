@@ -20,7 +20,7 @@ import { inputClass, LookControls } from "./look-parts";
 import { JobStatus, MediaHeader, StudioTabs } from "./parts";
 import { announceText, DISPLAY_FONT, ENTER, ErrorCard, FailedBanner, IdleCard, LibraryCard, lookColors, MacPill, MacStatus, nb, Poster, ResultCard, RunningCard, StaleNote, Storyboard, useBoardTiles, WaitingCard } from "./reel-progress";
 import { montageApi, useMontage, type WorkerStatus } from "./use-montage";
-import { aboutText, askOf, askOfJob, forgetAsk, isLive, macState, reelView, rememberAsk, renderHead, runBeats, useReelJob, useServerClock, videoEstimate, videoVersions, type ReelView } from "./use-reel-job";
+import { aboutText, askOf, askOfJob, forgetAsk, isLive, macState, reelView, reelWorker, rememberAsk, renderHead, runBeats, useReelJob, useServerClock, videoEstimate, videoVersions, type ReelView } from "./use-reel-job";
 
 /* ---------- The draft (kept in this browser) ---------- */
 
@@ -294,7 +294,7 @@ export function ReelStudio() {
   const live = useReelJob(jobId);
   const listed = jobId ? data?.jobs.find((j) => j.id === jobId) : undefined;
   const job = live.job ?? listed ?? (seed?.id === jobId ? seed : undefined);
-  const worker: WorkerStatus | undefined = (jobId && live.worker) || data?.worker;
+  const { worker, cloud } = reelWorker((jobId && live.worker) || data?.worker, job);
   // The site stopped answering: what shows is the last good read. Its clock stands still there, so the bar and the
   // remaining time do not move on without news.
   const readError = jobId ? live.error : listError;
@@ -304,7 +304,7 @@ export function ReelStudio() {
   const view: ReelView = jobId && job && isVideoJob(job) ? reelView(job, worker, job.error ? askOf(job.id) : undefined) : { kind: "idle" };
   const clock = useServerClock(live.skew, view.kind === "running" || view.kind === "queued");
   const now = readError && readAt ? Math.min(clock, readAt + live.skew) : clock;
-  const mac = data || live.worker ? macState(worker, jobId, now) : undefined;
+  const mac = data || live.worker ? { ...macState(worker, jobId, now), cloud } : undefined;
   const ahead = listed?.ahead;
   // Deleted elsewhere (or by us): stop following, quietly when we did it. A video never seen in this tab (an old or
   // wrong link) is said to be not found: nobody knows here whether it was deleted.

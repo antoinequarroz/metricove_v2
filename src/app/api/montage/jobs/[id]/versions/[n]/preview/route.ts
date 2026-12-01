@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isVideoJob } from "@/lib/montage";
-import { cleanBroll, cleanReel, dropUpload, getJob, moveInto, pageJob, previewPath, release, staleWrite, takeUpload, UploadError } from "@/server/montage";
+import { cleanBroll, cleanReel, dropUpload, getJob, moveInto, pageJob, previewPath, release, staleWrite, workerKind, takeUpload, UploadError } from "@/server/montage";
 import { streamFile } from "@/server/stream";
 
 type Ctx = { params: Promise<{ id: string; n: string }> };
@@ -27,7 +27,7 @@ export async function POST(req: Request, { params }: Ctx) {
     return NextResponse.json({ error: "Version introuvable" }, { status: 404 });
   }
   // The preview of a run that is over (stopped, or a new edit made since: it may carry the same version number).
-  const stale = staleWrite(job, b.run, isVideoJob(job));
+  const stale = staleWrite(job, b.run, isVideoJob(job), workerKind(req));
   if (stale) {
     dropUpload(b.upload);
     return NextResponse.json({ error: stale }, { status: 409 });

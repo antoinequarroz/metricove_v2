@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { NextResponse } from "next/server";
 import { isVideoJob } from "@/lib/montage";
-import { boardFile, getJob, saveBoard, saveJob, staleWrite, touchJob, touchWorker } from "@/server/montage";
+import { boardFile, getJob, saveBoard, saveJob, staleWrite, workerKind, touchJob, touchWorker } from "@/server/montage";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -22,13 +22,13 @@ export async function POST(req: Request, { params }: Ctx) {
   const b = raw as { image?: unknown; frames?: unknown; run?: unknown };
   // Only while the Mac holds the job: a board from a run that is over (stopped, released, or a new request queued
   // since) would show an old storyboard in the Studio.
-  const stale = staleWrite(job, b.run, true);
+  const stale = staleWrite(job, b.run, true, workerKind(req));
   if (stale) return NextResponse.json({ error: stale }, { status: 409 });
   const error = saveBoard(job, b.image, b.frames);
   if (error) return NextResponse.json({ error }, { status: 400 });
   saveJob(job);
   touchJob(job.id);
-  touchWorker(job.id);
+  touchWorker(job.id, workerKind(req));
   return NextResponse.json({ board: job.run?.board });
 }
 

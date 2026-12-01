@@ -21,7 +21,7 @@ RUN python3 -m venv /opt/py && /opt/py/bin/pip install --no-cache-dir "opencv-py
  && curl -fsSL -o /opt/modeles/yunet.onnx https://media.githubusercontent.com/media/opencv/opencv_zoo/47534e27c9851bb1128ccc0102f1145e27f23f98/models/face_detection_yunet/face_detection_yunet_2023mar.onnx \
  && echo "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4  /opt/modeles/yunet.onnx" | sha256sum -c -
 ENV TZ=Europe/Zurich NODE_ENV=production MONTAGE_CLOUD=1 MONTAGE_CONFIG=/data/config.json MONTAGE_PYTHON=/opt/py/bin/python3 \
-    YUNET_MODEL=/opt/modeles/yunet.onnx MONTAGE_CLAUDE_AUTH=account CLAUDE_CONFIG_DIR=/data/claude-config DISABLE_AUTOUPDATER=1 \
+    YUNET_MODEL=/opt/modeles/yunet.onnx MONTAGE_CLAUDE_AUTH=account MONTAGE_SLOW=3 CLAUDE_CONFIG_DIR=/data/claude-config DISABLE_AUTOUPDATER=1 \
     PATH=/data/outils/claude/node_modules/.bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 RUN mkdir -p /data && chown node:node /data
 WORKDIR /app

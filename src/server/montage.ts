@@ -292,15 +292,38 @@ const FAST_BEAT_WORKER = "0.15.0";
  */
 const fastBeat = (job: MontageJob) => isVideoJob(job) && atLeast(job.run?.by, FAST_BEAT_WORKER);
 
+/** Who asks or reports: the Mac, or the render worker in Docker (METRI-66). It says so with a header. */
+export type WorkerKind = "mac" | "cloud";
+export const WORKER_HEADER = "x-metricove-worker";
+export const workerKind = (req: Request): WorkerKind => (req.headers.get(WORKER_HEADER) === "cloud" ? "cloud" : "mac");
+
+/** A request that waits this long is taken by the Mac even when the cloud is there (busy with another video). */
+const CLOUD_HEAD_START = 10 * 60_000;
+/** Cloud claims of one request before it is left to the Mac (a render that keeps killing the container). */
+const CLOUD_TRIES = 2;
+
+/**
+ * Can the cloud worker make it? Only a continuous video reel: it needs neither a rush nor a file of the Mac. A music
+ * picked in the Mac's folder stays with the Mac (an empty folder has nothing to pick).
+ */
+export function cloudable(job: MontageJob): boolean {
+  if (!isVideoJob(job) || job.rushIds.length || (job.cloudTries ?? 0) >= CLOUD_TRIES) return false;
+  const macMusic = !!readWorker()?.tracks?.length;
+  const free = (m: { music?: boolean; track?: string } | undefined) => !m || m.music === false || m.track === "gen" || !!m.track?.startsWith("lib:") || (!m.track && !macMusic);
+  return free(job.motion) && job.versions.every((v) => free(v.reel));
+}
+
 /**
  * Gives the oldest waiting job to the worker of version `version`, skipping the jobs it is too old for (`minWorker`;
  * a missing version counts as "0.0.0", so it gets no such job). A claim without news for 15 minutes is given again,
  * or for 90 s for a video job held by a worker ≥ 0.15.0 (fastBeat): a Mac that crashed in the middle of a video takes
- * it back as soon as it returns. `run` starts again: the worker that held the job sees `run.startedAt` change and stops.
+ * it back as soon as it returns. Cloud first: the cloud only gets what it can make (cloudable); the Mac leaves that to a
+ * cloud that is there, for CLOUD_HEAD_START at most. `run` starts again: the worker that held the job sees `run.startedAt` change and stops.
  */
-export function claimJob(version?: string): MontageJob | undefined {
+export function claimJob(version?: string, kind: WorkerKind = "mac"): MontageJob | undefined {
   const conn = init();
   const now = Date.now();
+  const cloudThere = kind === "mac" && cloudStatus().online;
   const rows = conn.prepare("select * from montage_jobs where claimed_at is null or claimed_at < ? order by created_at").all(now - CLAIM_STALE_FAST) as JobRow[];
   for (const row of rows) {
     const job: MontageJob = JSON.parse(row.data);
@@ -309,13 +332,15 @@ export function claimJob(version?: string): MontageJob | undefined {
     if (row.claimed_at !== null && row.claimed_at >= now - CLAIM_STALE && !fastBeat(job)) continue;
     // A video job also needs today's VIDEO_WORKER: one asked before a version bump keeps an older minWorker.
     if (!atLeast(version, job.minWorker) || (isVideoJob(job) && !atLeast(version, VIDEO_WORKER))) continue;
+    if (kind === "cloud" ? !cloudable(job) : cloudThere && now - Date.parse(job.updatedAt) < CLOUD_HEAD_START && cloudable(job)) continue;
     // A video job starts its run from nothing: what an earlier run left (taken back, or a late report) means nothing here.
     if (job.minWorker) job.step = job.progress = undefined;
     if (job.status !== "rendering") job.status = "working";
-    job.step = job.step ?? "Pris en charge par le Mac";
+    job.step = job.step ?? (kind === "cloud" ? "Pris en charge par le rendu cloud" : "Pris en charge par le Mac");
+    if (kind === "cloud") job.cloudTries = (job.cloudTries ?? 0) + 1;
     job.error = undefined;
     const at = new Date(now).toISOString();
-    job.run = { startedAt: at, ...(version ? { by: version.slice(0, 20) } : {}), beatAt: at };
+    job.run = { startedAt: at, ...(kind === "cloud" ? { on: "cloud" as const } : {}), ...(version ? { by: version.slice(0, 20) } : {}), beatAt: at };
     return saveJob(job, now);
   }
   return undefined;
@@ -333,11 +358,11 @@ export function claimJob(version?: string): MontageJob | undefined {
  * workerStatus no longer counts it once it is not the Mac's), so that a request queued after a stop never reads « Mac
  * éteint » while the Mac drops the old run. A worker 0.15.0 takes the 409 as the order to stop.
  */
-export function staleWrite(job: MontageJob, run: unknown, video = isVideoJob(job)): string | undefined {
+export function staleWrite(job: MontageJob, run: unknown, video = isVideoJob(job), kind: WorkerKind = "mac"): string | undefined {
   let why: string | undefined;
   if (typeof run === "string" && run) why = run === job.run?.startedAt ? undefined : "Ce passage du Mac est terminé (arrêté, repris ou remplacé) : rien n'est enregistré";
   else if (video && (!job.action || job.status === "queued")) why = "Ce reel n'est plus en cours sur le Mac : rien n'est enregistré";
-  if (why) workerSeen({});
+  if (why) workerSeen({}, { kind });
   return why;
 }
 
@@ -354,6 +379,7 @@ export function queue(job: MontageJob, action: JobAction) {
   job.progress = undefined;
   job.error = undefined;
   job.run = undefined;
+  job.cloudTries = undefined;
   return saveJob(job, null);
 }
 
@@ -364,6 +390,7 @@ export function release(job: MontageJob, status: MontageJob["status"]) {
   job.step = undefined;
   job.progress = undefined;
   job.run = undefined;
+  job.cloudTries = undefined;
   return saveJob(job, null);
 }
 
@@ -480,8 +507,11 @@ export function dropPreviews(jobId: string) {
 /** The presence record of the Mac (kv 'worker'). `busy`: the job it reported on last (cleared by its next claim). */
 type WorkerRecord = { worker?: string; version?: string; tracks?: string[]; speed?: WorkerSpeed; busy?: string; at: number };
 
-function readWorker(): WorkerRecord | undefined {
-  const r = init().prepare("select value from kv where key = 'worker'").get() as { value: string } | undefined;
+/** One record per machine, so that the cloud never passes for the Mac. */
+const workerKey = (kind: WorkerKind) => (kind === "cloud" ? "worker-cloud" : "worker");
+
+function readWorker(kind: WorkerKind = "mac"): WorkerRecord | undefined {
+  const r = init().prepare("select value from kv where key = ?").get(workerKey(kind)) as { value: string } | undefined;
   if (!r) return undefined;
   try {
     return JSON.parse(r.value) as WorkerRecord;
@@ -490,10 +520,10 @@ function readWorker(): WorkerRecord | undefined {
   }
 }
 
-function writeWorker(w: WorkerRecord) {
+function writeWorker(w: WorkerRecord, kind: WorkerKind = "mac") {
   init()
-    .prepare("insert into kv (key, value) values ('worker', @v) on conflict(key) do update set value = excluded.value")
-    .run({ v: JSON.stringify(w) });
+    .prepare("insert into kv (key, value) values (@k, @v) on conflict(key) do update set value = excluded.value")
+    .run({ k: workerKey(kind), v: JSON.stringify(w) });
 }
 
 /**
@@ -501,20 +531,20 @@ function writeWorker(w: WorkerRecord) {
  * scan sends no version, and must not make the version gate blink. `idle` (a claim: the Mac only asks for work
  * between two jobs) clears `busy`.
  */
-export function workerSeen(info: { worker?: string; version?: string; tracks?: string[]; speed?: WorkerSpeed }, { idle = false }: { idle?: boolean } = {}) {
-  const before = readWorker();
+export function workerSeen(info: { worker?: string; version?: string; tracks?: string[]; speed?: WorkerSpeed }, { idle = false, kind = "mac" }: { idle?: boolean; kind?: WorkerKind } = {}) {
+  const before = readWorker(kind);
   const worker = info.worker ?? before?.worker;
   const version = info.version ?? before?.version;
   const tracks = info.tracks ?? before?.tracks;
   const speed = info.speed ?? before?.speed;
   const busy = idle ? undefined : before?.busy;
-  writeWorker({ worker, version, ...(tracks ? { tracks } : {}), ...(speed ? { speed } : {}), ...(busy ? { busy } : {}), at: Date.now() });
+  writeWorker({ worker, version, ...(tracks ? { tracks } : {}), ...(speed ? { speed } : {}), ...(busy ? { busy } : {}), at: Date.now() }, kind);
 }
 
 /** The Mac reported on a job (PATCH, board): it is there and busy with it. The rest of its record is kept. */
-export function touchWorker(jobId: string) {
-  const before = readWorker();
-  writeWorker({ ...before, busy: jobId, at: Date.now() });
+export function touchWorker(jobId: string, kind: WorkerKind = "mac") {
+  const before = readWorker(kind);
+  writeWorker({ ...before, busy: jobId, at: Date.now() }, kind);
 }
 
 /** The speed a claim reports ({ frameMs, writeS }), within sane bounds; undefined when nothing usable. */
@@ -563,16 +593,26 @@ export type WorkerState = {
   /** Busy, but no news for a while (asleep? crashed?): its job will be taken back. */
   silent?: boolean;
   speed?: WorkerSpeed;
+  /** The render worker of the cloud, once it has been seen. */
+  cloud?: WorkerState;
 };
 
+/** The Mac, with the cloud beside it once it exists. */
 export function workerStatus(): WorkerState {
-  const w = readWorker();
+  const cloud = cloudStatus();
+  return { ...stateOf("mac"), ...(cloud.lastSeen ? { cloud } : {}) };
+}
+
+export const cloudStatus = () => stateOf("cloud");
+
+function stateOf(kind: WorkerKind): WorkerState {
+  const w = readWorker(kind);
   if (!w) return { online: false };
   const age = Date.now() - w.at;
   // `busy` only counts while the Mac holds that job: finished, stopped or deleted, the Mac is free; back in the queue
   // (a new request after a stop, nobody has claimed it yet), it is not the Mac's either.
   const job = w.busy ? getJob(w.busy) : undefined;
-  const busy = job && job.action && job.status !== "queued" ? { id: job.id, title: job.title } : undefined;
+  const busy = job && job.action && job.status !== "queued" && (job.run?.on ?? "mac") === kind ? { id: job.id, title: job.title } : undefined;
   return {
     online: age < SEEN_MS || (!!busy && age < BUSY_MS),
     lastSeen: new Date(w.at).toISOString(),
@@ -1119,6 +1159,7 @@ export function pageJob(job: MontageJob): MontageJob {
   if (job.kind !== "motion") return job;
   return {
     ...job,
+    ...(isVideoJob(job) && cloudable(job) ? { cloudOk: true } : {}),
     ...(job.marks ? { marks: job.marks.map((m) => ({ ...m, image: m.image ? `/api/montage/jobs/${job.id}/marks/${m.id}` : undefined })) } : {}),
     versions: job.versions.map((v) => (v.reel ? { ...v, reel: pageReel(v.reel) } : v)),
   };

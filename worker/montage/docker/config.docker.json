@@ -13,5 +13,6 @@
   "deepFilter": "",
   "gsapFile": "/data/outils/gsap/package/dist/gsap.min.js",
   "gsapDir": "/data/outils/gsap/package/dist",
-  "fontsDir": "/data/polices"
+  "fontsDir": "/data/polices",
+  "reel": { "maxFrameMs": 1000, "jobMaxMin": 60, "reviewWithinMin": 15 }
 }

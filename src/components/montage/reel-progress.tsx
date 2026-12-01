@@ -35,6 +35,7 @@ const MAC_TONE: Record<MacState["kind"], string> = {
 };
 
 export function macPillText(mac: MacState) {
+  if (mac.cloud) return { ready: "Rendu cloud prêt", mine: "Rendu cloud au travail", busy: "Rendu cloud occupé", silent: "Rendu cloud silencieux", offline: "Rendu cloud arrêté", old: "Rendu cloud à mettre à jour", never: "Rendu cloud jamais vu" }[mac.kind];
   switch (mac.kind) {
     case "ready":
       return `Mac prêt${mac.version ? ` · ${mac.version}` : ""}`;
@@ -74,7 +75,7 @@ const MAC_HINT: Record<MacState["kind"], string> = {
 /** The Mac in a few words, before anything is asked: ready, busy, asleep, too old, never seen. */
 export function MacPill({ mac, className }: { mac: MacState; className?: string }) {
   return (
-    <span title={nb(MAC_HINT[mac.kind])} className={cn("inline-flex h-8 max-w-full items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[12.5px] font-medium text-ink-2", className)}>
+    <span title={nb(mac.cloud ? "Le rendu cloud fabrique les reels, Mac éteint ou non. Le Mac prend le relais s'il ne répond plus." : MAC_HINT[mac.kind])} className={cn("inline-flex h-8 max-w-full items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[12.5px] font-medium text-ink-2", className)}>
       <span className={cn("size-2 shrink-0 rounded-full", MAC_TONE[mac.kind])} />
       <span className="truncate">{macPillText(mac)}</span>
     </span>
@@ -84,10 +85,11 @@ export function MacPill({ mac, className }: { mac: MacState; className?: string 
 /** One line under the request, beside the button: what will happen if you click now. */
 export function MacStatus({ mac, worker, target, legacy }: { mac: MacState; worker?: WorkerStatus; target?: number; legacy?: string }) {
   let text: React.ReactNode;
-  if (mac.kind === "ready") text = `Mac prêt · prête dans ${aboutText(videoEstimate(worker, target))}`;
-  else if (mac.kind === "mine") text = "Ton Mac fabrique ta vidéo.";
-  else if (mac.kind === "busy") text = nb(`Ton Mac termine « ${mac.busyTitle} » ; ta vidéo suivra.`);
-  else if (mac.kind === "silent") text = `Ton Mac ne répond plus depuis ${mac.quiet ?? 1} min (veille ?). ${mac.mine ? "La vidéo reprendra à son retour." : "Ta vidéo attendra son retour."}`;
+  const who = mac.cloud ? "Le rendu cloud" : "Ton Mac";
+  if (mac.kind === "ready") text = `${mac.cloud ? "Rendu cloud" : "Mac"} prêt · prête dans ${aboutText(videoEstimate(worker, target))}`;
+  else if (mac.kind === "mine") text = `${who} fabrique ta vidéo.`;
+  else if (mac.kind === "busy") text = nb(`${who} termine « ${mac.busyTitle} » ; ta vidéo suivra.`);
+  else if (mac.kind === "silent") text = mac.cloud ? `Le rendu cloud ne répond plus depuis ${mac.quiet ?? 1} min. Le Mac prendra le relais s'il est là.` : `Ton Mac ne répond plus depuis ${mac.quiet ?? 1} min (veille ?). ${mac.mine ? "La vidéo reprendra à son retour." : "Ta vidéo attendra son retour."}`;
   else if (mac.kind === "offline") text = `Ton Mac est éteint ou en veille${mac.seen ? ` (vu ${mac.seen})` : ""}.`;
   else if (mac.kind === "old")
     text = (
@@ -112,6 +114,12 @@ export function MacStatus({ mac, worker, target, legacy }: { mac: MacState; work
 /* ---------- Waiting for the Mac ---------- */
 
 export function waitReason(mac: MacState) {
+  if (mac.cloud)
+    return mac.kind === "busy"
+      ? nb(`Le rendu cloud termine « ${mac.busyTitle} » ; ta vidéo suit. Le Mac la prend s'il est là et qu'elle attend plus de 10 min.`)
+      : mac.kind === "silent"
+        ? "Le rendu cloud ne répond plus. Le Mac prendra ta vidéo s'il est là."
+        : "Le rendu cloud va la prendre dans quelques secondes.";
   switch (mac.kind) {
     case "offline":
       return `Ton Mac est éteint ou en veille${mac.seen ? ` (vu ${mac.seen})` : ""}. La vidéo démarrera dès qu'il se réveille.`;
@@ -133,7 +141,7 @@ export function WaitingCard({ mac, ahead, onCancel, cancelLabel = "Annuler", bus
     <section className={cn("rounded-xl border border-line bg-surface p-3.5", ENTER)}>
       <p className="flex items-center gap-2 text-[13.5px] font-semibold">
         <Clock className="size-4 shrink-0 text-warn" />
-        En attente du Mac
+        {mac.cloud ? "En attente du rendu cloud" : "En attente du Mac"}
       </p>
       <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-2" aria-live="polite">
         <Commands text={nb(waitReason(mac))} />

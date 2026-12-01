@@ -25,6 +25,7 @@ export class Api {
     this.base = cfg.metricoveUrl.replace(/\/$/, "");
     this.token = cfg.apiToken;
     this.dryRun = dryRun;
+    this.cloud = process.env.MONTAGE_CLOUD === "1";
     if (!this.token) throw new Error("Jeton API introuvable : mettez API_TOKEN=… dans apiTokenFile, ou METRICOVE_API_TOKEN.");
   }
 
@@ -34,11 +35,11 @@ export class Api {
    * Un délai dépassé donne une erreur claire en français, `code = "TIMEOUT"`.
    */
   async req(method, path, { json, body, headers = {}, raw = false, write = method !== "GET", timeoutMs = raw ? 0 : REQ_TIMEOUT.json, signal } = {}) {
-    if (this.dryRun && write && !path.endsWith("/worker/claim")) {
+    if (this.dryRun && write && !/\/worker\/(claim|cloud)$/.test(path)) {
       log(`(essai à blanc) ${method} ${path}`, json ? JSON.stringify(json).slice(0, 300) : "");
       return null;
     }
-    const h = { Authorization: `Bearer ${this.token}`, ...headers };
+    const h = { Authorization: `Bearer ${this.token}`, ...(this.cloud ? { "X-Metricove-Worker": "cloud" } : {}), ...headers };
     if (json !== undefined) { h["Content-Type"] = "application/json"; body = JSON.stringify(json); }
     try {
       const r = await fetch(this.base + path, { method, headers: h, body, duplex: body && typeof body !== "string" ? "half" : undefined, signal: requestSignal(timeoutMs, signal) });
@@ -79,8 +80,14 @@ export class Api {
     return r.item;
   }
 
-  /** `speed` : { frameMs, writeS } appris par le Mac (reel vidéo) ; le site en tire « prête dans environ 5 min ». */
-  claim(version, tracks, brolls, speed) { return this.req("POST", "/api/montage/worker/claim", { json: { worker: "mac", version, ...(tracks ? { tracks } : {}), ...(brolls ? { brolls } : {}), ...(speed ? { speed } : {}) } }); }
+  /**
+   * `speed` : { frameMs, writeS } appris par le Mac (reel vidéo) ; le site en tire « prête dans environ 5 min ».
+   * Le worker cloud a sa propre adresse : un site d'avant METRI-66 répond 404 au lieu de le prendre pour le Mac.
+   */
+  claim(version, tracks, brolls, speed) {
+    if (this.cloud) return this.req("POST", "/api/montage/worker/cloud", { json: { version, ...(speed ? { speed } : {}) } });
+    return this.req("POST", "/api/montage/worker/claim", { json: { worker: "mac", version, ...(tracks ? { tracks } : {}), ...(brolls ? { brolls } : {}), ...(speed ? { speed } : {}) } });
+  }
   patch(id, data) { return this.req("PATCH", `/api/montage/jobs/${id}`, { json: data }); }
   /** Étape et avancement ; `extra` = champs du reel vidéo (phase, phases, eta, frames, beats, done), ignorés par un ancien serveur. */
   step(id, step, progress, extra = {}) { return this.patch(id, { step, progress, ...extra }).catch((e) => log("étape non envoyée :", e.message)); }
@@ -121,7 +128,10 @@ export class Api {
     if (styles.length) q.set("styles", styles.join(","));
     return this.req("POST", `/api/library?${q}`, { body: bytes, headers: { "Content-Type": type } });
   }
-  scan(rushes) { return this.req("POST", "/api/montage/rushes/scan", { json: { rushes } }); }
+  scan(rushes) {
+    if (this.cloud) throw new Error("Le worker cloud n'envoie jamais d'inventaire de rushes.");
+    return this.req("POST", "/api/montage/rushes/scan", { json: { rushes } });
+  }
   freeRush(id) { return this.req("DELETE", `/api/montage/rushes/${id}/file`); }
 
   /** Télécharge un rush « upload » vers `dest` en flux (sans tout charger en mémoire). */

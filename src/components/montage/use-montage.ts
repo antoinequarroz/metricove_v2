@@ -17,6 +17,8 @@ export type WorkerStatus = {
   busy?: { id: string; title: string };
   silent?: boolean;
   speed?: WorkerSpeed;
+  /** The render worker of the cloud, once it has been seen. */
+  cloud?: WorkerStatus;
 };
 /** `now`: the server's clock (ms) when it answered, absent from an older server. */
 type Data = { jobs: MontageJob[]; rushes: Rush[]; worker: WorkerStatus; freeDisk: number; now?: number };

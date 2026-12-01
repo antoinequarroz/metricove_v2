@@ -266,7 +266,7 @@ export function askOf(id: string | undefined): ReelAsk | undefined {
 /** `silent`: the Mac holds a job but has sent no news for a while (asleep?), whatever the server still calls online. */
 export type MacKind = "never" | "old" | "silent" | "offline" | "busy" | "mine" | "ready";
 /** `quiet`: minutes since the Mac was last heard of (silent only); `mine`: a silent Mac holds the job followed here. */
-export type MacState = { kind: MacKind; version?: string; seen?: string; busyTitle?: string; quiet?: number; mine?: boolean };
+export type MacState = { kind: MacKind; version?: string; seen?: string; busyTitle?: string; quiet?: number; mine?: boolean; cloud?: boolean };
 
 /** "à 14:02" today, "le 17.11" another day. */
 export function seenText(iso?: string, now = Date.now()) {
@@ -286,6 +286,15 @@ export function quietMinutes(worker: WorkerStatus | undefined, now = Date.now())
 }
 
 /** What the Mac can do for a video right now. `mine`: it works on the job followed here. */
+/**
+ * The machine a video reel goes to: the cloud when it holds this job, or when it is there and may take it; else the Mac.
+ */
+export function reelWorker(worker: WorkerStatus | undefined, job?: MontageJob): { worker: WorkerStatus | undefined; cloud: boolean } {
+  const c = worker?.cloud;
+  if (c && job?.run ? job.run.on === "cloud" : c?.online && atLeast(c.version, VIDEO_WORKER) && (!job?.action || job.cloudOk)) return { worker: c, cloud: true };
+  return { worker, cloud: false };
+}
+
 export function macState(worker: WorkerStatus | undefined, followed?: string | null, now = Date.now()): MacState {
   if (!worker?.lastSeen) return { kind: "never" };
   const base = { version: worker.version, seen: seenText(worker.lastSeen, now) };

@@ -3,7 +3,7 @@ import { NETWORKS } from "@/lib/networks";
 import type { Post } from "@/lib/types";
 import { getPost, getSetting, listAccounts, listPosts, savePost, setSetting } from "./db";
 import { appUrl, mailLayout, mailReady, mailSettings, sendMail } from "./mailer";
-import { listJobs, workerStatus } from "./montage";
+import { cloudable, listJobs, workerStatus } from "./montage";
 
 const ZONE = "Europe/Zurich";
 /** The Mac may be away this long, with work waiting, before Antoine hears about it. */
@@ -84,7 +84,8 @@ export async function watchWorker(now = new Date()) {
   if (state.alertedAt) return;
   const since = w.lastSeen ? new Date(w.lastSeen) : undefined;
   if (since && now.getTime() - since.getTime() < WORKER_GRACE_MS) return;
-  const waiting = listJobs().filter((j) => j.action && !j.run);
+  // What the cloud is there to make does not wait for the Mac.
+  const waiting = listJobs().filter((j) => j.action && !j.run && !(w.cloud?.online && cloudable(j)));
   if (!waiting.length) return;
   const mail = mailLayout(
     "Ton Mac ne répond plus",

@@ -56,6 +56,6 @@ case "${1:-verifier}" in
     memoire
     exit $code ;;
   whisper) node montage.mjs --setup ;;
-  travailler) exec node montage.mjs ;;
+  travailler) gsap; claude_code; exec node montage.mjs ;;
   *) exec "$@" ;;
 esac

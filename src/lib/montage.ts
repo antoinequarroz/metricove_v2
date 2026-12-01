@@ -673,6 +673,8 @@ export type JobRun = {
   startedAt: string;
   /** Version of the worker that took it. */
   by?: string;
+  /** Which machine runs it (left out = the Mac). */
+  on?: "cloud";
   /** Last PATCH from the worker. */
   beatAt: string;
   phase?: JobPhase;
@@ -706,6 +708,10 @@ export type MontageJob = {
   projectId?: string;
   status: JobStatus;
   action: JobAction;
+  /** Cloud claims of the current request: after CLOUD_TRIES without an end, only the Mac takes it. */
+  cloudTries?: number;
+  /** Page only (never stored): the cloud worker may take this job. */
+  cloudOk?: boolean;
   step?: string;
   progress?: number;
   error?: string;
