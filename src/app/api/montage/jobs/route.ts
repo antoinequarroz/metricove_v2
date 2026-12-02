@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { type ClaudeEffort, cleanEffort, cleanModel, GEN_TRACK, libTrackId } from "@/lib/audio-ai";
-import { ASSET_WORKER, MAX_STYLE_REFS, STYLE_WORKER, type StyleTask, MAX_ASSET_COUNT, MAX_ASSET_PROMPT, MAX_DIRECTION, MAX_SCENES, REEL_SOURCES, REEL_TARGETS, REEL_VIDEO, VIDEO_WORKER, AUDIO_WORKER, type MontageFormat, type MontageJob } from "@/lib/montage";
+import { ASSET_WORKER, MAX_STYLE_REFS, STYLE_WORKER, type StyleTask, MAX_ASSET_COUNT, MAX_ASSET_PROMPT, MAX_DIRECTION, MAX_SCENES, REEL_SOURCES, REEL_TARGETS, REEL_VIDEO, VIDEO_WORKER, AUDIO_WORKER, CAPTIONS_WORKER, cleanReelCaptions, type MontageFormat, type MontageJob } from "@/lib/montage";
 import { NETWORK_ORDER } from "@/lib/networks";
 import type { Network } from "@/lib/types";
 import { listAccounts, listMedia, listPosts, listProjects } from "@/server/db";
@@ -38,6 +38,8 @@ type Body = {
   effort?: unknown;
   /** Video reel: the voice-over. */
   voice?: unknown;
+  /** Video reel: subtitles of the voice-over. */
+  captions?: unknown;
   title?: string;
   projectId?: string;
   /** One of the project's other styles; left out = its default style. */
@@ -313,7 +315,10 @@ function videoJob(b: Body) {
   // What a Mac before AUDIO_WORKER cannot do (voice-over, library or composed music): only a newer one takes the job.
   const needsAudio = !!voice || track === GEN_TRACK || !!libTrackId(track);
   // Never under VIDEO_WORKER (the engine new videos are made with); the audio features may only raise it.
-  const minWorker = needsAudio && !atLeast(VIDEO_WORKER, AUDIO_WORKER) ? AUDIO_WORKER : VIDEO_WORKER;
+  const audioMin = needsAudio && !atLeast(VIDEO_WORKER, AUDIO_WORKER) ? AUDIO_WORKER : VIDEO_WORKER;
+  // Subtitles of the voice-over (METRI-18): only a Mac that burns them takes the job.
+  const captions = cleanReelCaptions(b.captions, !!voice);
+  const minWorker = captions && !atLeast(audioMin, CAPTIONS_WORKER) ? CAPTIONS_WORKER : audioMin;
   const first = request.split("\n").find((l) => l.trim()) ?? request;
   const now = new Date().toISOString();
   const job: MontageJob = {
@@ -337,6 +342,7 @@ function videoJob(b: Body) {
       music: b.music !== false,
       ...(track ? { track } : {}),
       ...(voice ? { voice } : {}),
+      ...(captions ? { captions } : {}),
       ...(b.sfx === false ? { sfx: false } : {}),
       logo: b.logo !== false,
       look: stored,

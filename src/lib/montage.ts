@@ -264,6 +264,18 @@ export function reelTimeline(plan: ReelPlan, rendered = false) {
 
 /* ---------- Continuous video reel (worker 0.15.0; engine 2 « Signature »: worker 0.22.0; docs/MONTAGE.md « Reel vidéo continu ») ---------- */
 
+/** Subtitles of a video reel's voice-over: on, and how the words appear (left out: the project's subtitle look). */
+export type ReelCaptions = { on: boolean; look?: "karaoke" | "pop" | "simple" };
+export const REEL_CAPTION_LOOKS = ["karaoke", "pop", "simple"] as const;
+/** Oldest Mac that burns the subtitles of a video reel's voice-over (METRI-18). */
+export const CAPTIONS_WORKER = "0.26.0";
+/** A page's subtitle request, checked: only with a voice-over (there is nothing else to subtitle). */
+export function cleanReelCaptions(raw: unknown, voiced: boolean): ReelCaptions | undefined {
+  const c = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : undefined;
+  if (!voiced || !c || c.on !== true) return undefined;
+  const look = REEL_CAPTION_LOOKS.find((l) => l === c.look);
+  return { on: true, ...(look ? { look } : {}) };
+}
 /** Oldest Mac program that makes video reels: a video job carries it as `minWorker`, and only such a Mac can claim it (0.22.0 plays engine 2). */
 export const VIDEO_WORKER = "0.22.0";
 /**
@@ -423,9 +435,9 @@ export type ReelVideo = {
   /** uint32: the engine's randomness (halo paths…), fixed once the video exists. */
   seed: number;
   tools?: { worker?: string; hyperframes?: string };
+  /** Subtitles of the voice-over burnt into the video (METRI-18, worker CAPTIONS_WORKER). */
+  captions?: ReelCaptions;
   // Reserved, not read in v1:
-  /** METRI-18. */
-  captions?: { on: boolean; look?: "karaoke" | "pop" | "simple" };
   /** METRI-18. */
   voiceOver?: { provider: "elevenlabs" | "google"; voiceId: string };
   /** METRI-27/28. */
@@ -661,6 +673,8 @@ export type MotionRequest = {
   track?: string;
   /** Video only: a voice-over read by ElevenLabs or Google; Claude writes the line said on each beat. */
   voice?: { provider: "elevenlabs" | "google"; voiceId: string; name?: string };
+  /** Video only, with a voice-over: subtitles of the lines said, in the project's subtitle style (METRI-18, worker CAPTIONS_WORKER). */
+  captions?: ReelCaptions;
   /** Video only, engine 2: false = no sound effects on the tempo grid (the Mac copies it into ReelPlan.sfx); left out = on. */
   sfx?: boolean;
 };

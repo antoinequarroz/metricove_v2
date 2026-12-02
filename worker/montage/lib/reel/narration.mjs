@@ -97,6 +97,16 @@ export function fitVoice(plan, clips) {
 }
 
 /**
+ * Où la phrase d'un temps fort est posée : `start` (secondes de la vidéo), `room` (place laissée, la phrase est coupée
+ * au-delà) et `tempo` (accélération, ×1,2 au plus). Même calcul pour le mixage et les sous-titres (captions.mjs).
+ */
+export function voicePlace(m, c) {
+  const room = Math.max(0.5, m.end - m.start - VOICE_LEAD - 0.1);
+  const tempo = c.dur > room ? Math.min(MAX_TEMPO, c.dur / room) : 1;
+  return { start: m.start + VOICE_LEAD, room, tempo };
+}
+
+/**
  * La voix off en filtres ffmpeg : chaque phrase posée VOICE_LEAD après le début de son temps fort (accélérée jusqu'à
  * ×1,2 si elle déborde, sinon coupée avec une note), toutes mixées en `[vo]`, coupé à `duration`. Les entrées sont
  * numérotées à partir de `first`. Renvoie { inputs, filters, count } (count = 0 : aucune phrase posée).
@@ -107,14 +117,10 @@ export function voiceGraph({ clips, marks, duration, notes = [], first = 0 }) {
   const filters = [];
   placed.forEach((m, i) => {
     const c = clips.get(m.id);
-    const room = Math.max(0.5, m.end - m.start - VOICE_LEAD - 0.1);
-    let tempo = 1;
-    if (c.dur > room) {
-      tempo = Math.min(MAX_TEMPO, c.dur / room);
-      if (c.dur / tempo > room + 0.05) notes.push(`La phrase du temps fort « ${m.title || m.id} » est trop longue pour lui : sa fin est coupée. Raccourcis-la.`);
-    }
+    const { room, tempo, start } = voicePlace(m, c);
+    if (c.dur / tempo > room + 0.05) notes.push(`La phrase du temps fort « ${m.title || m.id} » est trop longue pour lui : sa fin est coupée. Raccourcis-la.`);
     inputs.push("-i", c.file);
-    const delay = Math.round((m.start + VOICE_LEAD) * 1000);
+    const delay = Math.round(start * 1000);
     filters.push(`[${first + i}:a]aresample=48000,aformat=channel_layouts=stereo${tempo > 1.001 ? `,atempo=${tempo.toFixed(3)}` : ""},atrim=0:${room.toFixed(3)},adelay=${delay}|${delay},apad[v${i}]`);
   });
   if (placed.length) filters.push(`${placed.map((_, i) => `[v${i}]`).join("")}amix=inputs=${placed.length}:duration=longest:normalize=0,atrim=0:${duration.toFixed(3)},asetpts=N/SR/TB[vo]`);

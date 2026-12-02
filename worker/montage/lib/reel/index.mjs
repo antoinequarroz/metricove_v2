@@ -12,6 +12,7 @@ import { askStream } from "../claude.mjs";
 import { cleanMotion } from "../motion.mjs";
 import { referenceImages } from "../voice.mjs";
 import { voiceOfJob } from "./narration.mjs";
+import { captionsOfJob } from "./captions.mjs";
 import { writeReelMarks } from "../motion-revise.mjs";
 import { cleanScore, timeScore, openBeats, mergeRevision } from "./score.mjs";
 import { scoreSchema, reviseSchema, writePrompt, revisePrompt, countLayouts } from "./prompt.mjs";
@@ -325,7 +326,7 @@ async function makeVideo(ctx, last) {
       ...(motion.sfx === false ? { sfx: false } : {}),
       texts: [],
       pace: c.pace,
-      video: { ...withMeta(c.video, null), ...(voice ? { voiceOver: voice } : {}) },
+      video: { ...withMeta(c.video, null), ...(voice ? { voiceOver: voice } : {}), ...((caps) => (caps ? { captions: caps } : {}))(captionsOfJob(job, voice)) },
       ...(gen && typeof raw.music === "string" && raw.music.trim() ? { musicPrompt: raw.music.trim().slice(0, 500) } : {}),
     };
     if (!plan.logo) plan.look = { ...plan.look, logo: "" };

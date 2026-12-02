@@ -354,7 +354,8 @@ type ReelVideo = {
   caption?: string;          // ≤ 2200, description du post écrite avec la vidéo
   seed: number;              // uint32 : hachage de job.id (job.id + n à une régénération), fixe ensuite
   tools?: { worker?: string; hyperframes?: string };
-  captions?, voiceOver?, motionStyle?  // réservés (METRI-18, METRI-27/28), jamais lus en v1
+  captions?: { on: boolean; look?: "karaoke" | "pop" | "simple" };  // sous-titres de la voix off (METRI-18, worker 0.26.0)
+  voiceOver?, motionStyle?   // voix off (worker 0.20.0) ; motionStyle réservé (METRI-27/28)
 };
 type ReelBeat = {            // un repère de la vidéo : une idée
   id: string;                // /^[a-z][a-z0-9-]{0,23}$/ (VIDEO_BEAT_ID), stable d'une version à l'autre
@@ -371,7 +372,7 @@ type ReelBeat = {            // un repère de la vidéo : une idée
   seconds: number;           // durée voulue 1,5–10 (lire avec reelBeatSeconds)
   fixed?: boolean;           // posée à la main : gardée telle quelle
   cut?: boolean;             // coupé à la main, gardé dans le plan
-  say?: string;              // réservé METRI-18
+  say?: string;              // phrase lue par la voix off (≤ 300), reprise mot pour mot par les sous-titres
   start?: number; end?: number;  // secondes de la vidéo, écrites par le Mac seulement
 };
 type ReelMoment = {          // visuel sur mesure sur 1 à 3 temps forts consécutifs (sans limite pour behind)
@@ -708,6 +709,17 @@ vérification, le Mac fait lire chaque phrase (`POST /api/audio/tts`, cache `voi
 ~/Movies/Metricove/voix-cache), allonge le temps fort à phrase + 0,6 s au moins (`fixed`), puis au mixage
 (lib/reel/narration.mjs) pose chaque phrase 0,15 s après le début de son temps fort, baisse la musique dessous
 (sidechaincompress, musique à la moitié du volume choisi) et normalise à −14 LUFS.
+
+**Sous-titres de la voix off (METRI-18, worker 0.26.0).** `motion.captions { on, look? }` (seulement avec une voix off,
+`cleanReelCaptions`) → `video.captions` ; `minWorker` monte à `CAPTIONS_WORKER` (0.26.0). La réclamation d'un job vidéo
+sous-titré ajoute `theme` (themeOf) et `style` (captionsOf) : les mêmes que les montages face cam du projet. Après le
+rendu de l'image muette, le Mac (lib/reel/captions.mjs) pose les mots de chaque `say` sur le temps où la voix parle
+(même placement que le mixage, `voicePlace` : départ 0,15 s après le temps fort, accélération ×1,2 au plus ; silences
+du début et de la fin mesurés par silencedetect ; mots répartis selon leurs lettres et la ponctuation), rend la
+surcouche hf.mjs (police, couleurs, look et taille du style ; toujours en bas, dans CAPS_BAND, sans ombre de fond ni
+emoji ; `look` de la page par-dessus) et l'incruste (libx264 crf 18, 10 Mb/s au plus). Une panne laisse la vidéo sans
+sous-titres, avec une note. Studio : interrupteur « Sous-titres » sous la voix off (activé par défaut) et choix de
+l'animation (« Comme les sous-titres du projet » par défaut).
 
 **Par style de projet (worker 0.21.0).** Un style peut porter `media` `{ voice?, voiceOn?, musicProvider?, musicStyle?,
 claudeModel?, claudeEffort? }` (Ressources → Styles, « Voix, musique et Claude des vidéos »). Ordre : choix de la vidéo,

@@ -679,7 +679,8 @@ describe("produce : échelle de qualité (moteur, HyperFrames et Claude simulés
     await handle(api, { workDir: work, minFreeGb: 0, reel: { review: true } }, { job, action: "preview" });
     assert.equal(sent.fail, 0, "un 409 est une annulation : aucun PATCH failed");
     assert.ok(sent.patches.length >= 2);
-    assert.ok(sent.patches.every((b) => b.run === job.run.startedAt), "chaque PATCH porte run");
+    // Le coût (METRI-70) part après le passage, même arrêté : seul PATCH sans run.
+    assert.ok(sent.patches.filter((b) => !b.usage).every((b) => b.run === job.run.startedAt), "chaque PATCH porte run");
     assert.ok(sent.boards.length >= 1 && sent.boards.every((b) => b.run === job.run.startedAt), "la planche porte run");
     assert.equal(sent.previews.length, 1);
     assert.equal(sent.previews[0].run, job.run.startedAt, "l'aperçu porte run");

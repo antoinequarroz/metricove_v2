@@ -2,10 +2,10 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { listMedia, listProjects } from "@/server/db";
 import { isVideoJob, type MontageJob } from "@/lib/montage";
-import { listRushes } from "@/server/montage";
+import { getStyle, listRushes } from "@/server/montage";
 import { assetsFor } from "@/server/library";
 import { audioPrefs } from "@/server/audio-ai";
-import { mediaOf, profileOf, themeOf, voiceOf } from "@/server/profiles";
+import { captionsOf, mediaOf, profileOf, themeOf, voiceOf } from "@/server/profiles";
 
 /** What a worker gets with a job it has just claimed (the Mac or the cloud): the job, what to do, its rushes, its media. */
 export function claimedResponse(claimed: MontageJob) {
@@ -16,7 +16,10 @@ export function claimedResponse(claimed: MontageJob) {
   const video = isVideoJob(claimed);
   // The style the job was made with (the default one when it was removed since).
   const voice = styled || video ? voiceOf(claimed.projectId, claimed.styleId) : undefined;
-  const theme = styled ? themeOf(claimed.projectId, claimed.styleId) : undefined;
+  // A video reel with subtitles (METRI-18) draws them like the project's edits: same theme and subtitle settings.
+  const captioned = video && claimed.motion?.captions?.on === true;
+  const theme = styled || captioned ? themeOf(claimed.projectId, claimed.styleId) : undefined;
+  const style = captioned && claimed.projectId ? captionsOf(claimed.projectId, claimed.styleId, getStyle(claimed.projectId)) : undefined;
   // An animated reel shows the logo of its project: kept out of the stored job, added here.
   const owner = claimed.kind === "motion" && claimed.motion?.logo !== false && claimed.projectId ? listProjects().find((p) => p.id === claimed.projectId) : undefined;
   const logo = owner ? profileOf(owner, claimed.styleId).look.logo : undefined;
@@ -31,7 +34,7 @@ export function claimedResponse(claimed: MontageJob) {
   const effort = claimed.effort || chosen?.claudeEffort || audioPrefs().claudeEffort || undefined;
   // Who composes the music of the video and in what style (worker 0.21.0 sends both with its music request).
   const music = chosen?.musicProvider || chosen?.musicStyle ? { music: { ...(chosen.musicProvider ? { provider: chosen.musicProvider } : {}), ...(chosen.musicStyle ? { style: chosen.musicStyle } : {}) } } : {};
-  const job = { ...claimed, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...music, ...(voice ? { voice: video ? voice : { tone: voice.tone, skill: voice.skill, ...(claimed.kind === "montage" && voice.images ? { images: voice.images } : {}) } } : {}), ...(theme ? { theme } : {}), ...(assets ? { assets } : {}) };
+  const job = { ...claimed, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...music, ...(voice ? { voice: video ? voice : { tone: voice.tone, skill: voice.skill, ...(claimed.kind === "montage" && voice.images ? { images: voice.images } : {}) } } : {}), ...(theme ? { theme } : {}), ...(style ? { style } : {}), ...(assets ? { assets } : {}) };
   const rushes = listRushes()
     .filter((r) => job.rushIds.includes(r.id))
     .map((r) => ({ ...r, thumb: undefined, url: r.origin === "upload" ? `/api/montage/rushes/${r.id}/file` : undefined }));
