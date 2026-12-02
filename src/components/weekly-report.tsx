@@ -41,22 +41,22 @@ export function WeeklyReportView({ report: r, weeksBack }: { report: WeeklyRepor
     <>
       <header className="flex flex-wrap items-end gap-4 border-b border-line px-6 py-5 max-md:px-4">
         <div className="min-w-0">
-          <Link href="/stats" className="mb-2 inline-flex items-center gap-1 text-[12.5px] text-ink-3 hover:text-ink">
+          <Link href={r.project ? `/projets/${encodeURIComponent(r.project.id)}` : "/stats"} className="mb-2 inline-flex items-center gap-1 text-[12.5px] text-ink-3 hover:text-ink">
             <ArrowLeft className="size-3.5" />
-            Statistiques
+            {r.project ? r.project.name : "Statistiques"}
           </Link>
-          <h1 className="font-display text-[30px] leading-none">Ta semaine</h1>
+          <h1 className="font-display text-[30px] leading-none">{r.project ? `La semaine de ${r.project.name}` : "Ta semaine"}</h1>
           <p className="mt-1.5 text-[13px] text-ink-3">
             {r.label}
             {r.ongoing ? " · semaine en cours" : ""}
           </p>
         </div>
         <nav className="ml-auto flex items-center gap-2" aria-label="Changer de semaine">
-          <Link href={`/stats/semaine?semaine=${weeksBack + 1}`} className={navClass} aria-disabled={weeksBack >= 52}>
+          <Link href={`/stats/semaine?semaine=${weeksBack + 1}${r.project ? `&projet=${encodeURIComponent(r.project.id)}` : ""}`} className={navClass} aria-disabled={weeksBack >= 52}>
             <ChevronLeft className="size-4" />
             Semaine d&apos;avant
           </Link>
-          <Link href={`/stats/semaine?semaine=${weeksBack - 1}`} className={navClass} aria-disabled={weeksBack <= 0}>
+          <Link href={`/stats/semaine?semaine=${weeksBack - 1}${r.project ? `&projet=${encodeURIComponent(r.project.id)}` : ""}`} className={navClass} aria-disabled={weeksBack <= 0}>
             Suivante
             <ChevronRight className="size-4" />
           </Link>

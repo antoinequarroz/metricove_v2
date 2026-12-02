@@ -70,7 +70,7 @@ export function StrategyPage() {
   );
 }
 
-function ProjectStrategy({ project }: { project: Project }) {
+export function ProjectStrategy({ project }: { project: Project }) {
   const { profiles, save } = useProfiles();
   const profile = profiles?.[project.id];
   if (!profile) return <p className="text-[13px] text-ink-3">Lecture de la stratégie…</p>;

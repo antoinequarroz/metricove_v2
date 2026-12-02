@@ -18,7 +18,7 @@ import { VideoLookControls } from "./video-look";
 import { sameMedia, StyleMediaFields } from "./style-media";
 import type { StyleMedia } from "@/lib/audio-ai";
 
-/** Réglages → Styles: the styles now have their own page, with several styles per project. */
+/** Réglages → Styles: the styles now live in each project (Projets → a project → Style et charte). */
 export function StyleProfiles() {
   const projects = useStore((s) => s.projects);
   const { styles } = useProfiles();
@@ -27,10 +27,10 @@ export function StyleProfiles() {
     <div className="flex flex-wrap items-center gap-3 px-4 py-3">
       <Palette className="size-4 shrink-0 text-accent" />
       <p className="min-w-0 flex-1 text-[13px] text-ink-2">
-        {count === undefined ? "Lecture des styles…" : `${count} style${count > 1 ? "s" : ""} pour ${projects.length} projet${projects.length > 1 ? "s" : ""}.`} Chaque projet a un style par défaut et peut en avoir d&apos;autres (podcast, clips…), avec leurs notes, illustrations et bruitages.
+        {count === undefined ? "Lecture des styles…" : `${count} style${count > 1 ? "s" : ""} pour ${projects.length} projet${projects.length > 1 ? "s" : ""}.`} Chaque projet a un style par défaut et peut en avoir d&apos;autres (podcast, clips…), dans sa page, onglet « Style et charte ».
       </p>
-      <Link href="/videos/ressources" className="press inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-[13px] font-medium hover:bg-ink/[0.03]">
-        Ouvrir les styles
+      <Link href="/projets" className="press inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-[13px] font-medium hover:bg-ink/[0.03]">
+        Ouvrir les projets
       </Link>
     </div>
   );

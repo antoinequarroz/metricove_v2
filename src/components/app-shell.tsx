@@ -1,7 +1,7 @@
 "use client";
 
 import { postMediaIds } from "@/lib/formats";
-import { CalendarDays, Clapperboard, Users, BarChart3, Settings, Search, Plus, Compass, ListChecks } from "lucide-react";
+import { CalendarDays, Clapperboard, FolderKanban, BarChart3, Settings, Search, Plus, Compass, ListChecks } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -22,7 +22,7 @@ const NAV: { href: string; label: string; Icon: typeof Settings; soon?: boolean;
   { href: "/a-valider", label: "À valider", Icon: ListChecks, countKey: "review" },
   { href: "/videos", label: "Médias", Icon: Clapperboard, countKey: "videos" },
   { href: "/strategy", label: "Stratégie", Icon: Compass },
-  { href: "/accounts", label: "Comptes", Icon: Users },
+  { href: "/projets", label: "Projets", Icon: FolderKanban },
   { href: "/stats", label: "Statistiques", Icon: BarChart3 },
   { href: "/settings", label: "Réglages", Icon: Settings },
 ];

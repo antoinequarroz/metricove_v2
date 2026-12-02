@@ -907,8 +907,8 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
                     </div>
                     <span className="text-[11.5px] text-ink-3">
                       {styled ? (lookChanged ? "Modifié pour ce post seulement, tant que tu n'enregistres pas." : "Couleurs, texte, signature et ton de Claude viennent du projet.") : "Choisis un projet pour reprendre son style."}{" "}
-                      <Link href="/settings#styles" className="font-medium text-accent">
-                        Tous les profils
+                      <Link href="/projets" className="font-medium text-accent">
+                        Styles des projets
                       </Link>
                     </span>
                   </Field>

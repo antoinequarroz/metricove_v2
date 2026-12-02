@@ -1,7 +1,7 @@
 "use client";
 
 import { Command } from "cmdk";
-import { CalendarDays, Clapperboard, Plus, Users, RotateCcw, LayoutGrid, Rows3, Columns3 } from "lucide-react";
+import { CalendarDays, Clapperboard, Plus, Users, FolderKanban, RotateCcw, LayoutGrid, Rows3, Columns3 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useStore } from "@/lib/store";
@@ -53,7 +53,10 @@ export function CommandMenu() {
           <Item onSelect={() => run(() => router.push("/videos"))} icon={<Clapperboard className="size-4" />}>
             Bibliothèque de médias
           </Item>
-          <Item onSelect={() => run(() => router.push("/accounts"))} icon={<Users className="size-4" />}>
+          <Item onSelect={() => run(() => router.push("/projets"))} icon={<FolderKanban className="size-4" />}>
+            Projets
+          </Item>
+          <Item onSelect={() => run(() => router.push("/settings#comptes"))} icon={<Users className="size-4" />}>
             Comptes connectés
           </Item>
           <Item onSelect={() => run(() => { load().then(() => toast("Données actualisées"), (e: Error) => toast.error(e.message)); })} icon={<RotateCcw className="size-4" />}>

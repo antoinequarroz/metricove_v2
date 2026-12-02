@@ -86,7 +86,7 @@ export function StylesBoard() {
   );
 }
 
-function ProjectStyles({
+export function ProjectStyles({
   project,
   list,
   items,
