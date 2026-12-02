@@ -1,6 +1,6 @@
 "use client";
 
-import { Clapperboard, Keyboard, MapPin, Maximize2, Minus, Plus, Redo2, Scissors, Trash2, Undo2, ZoomIn, Gauge, Crop, Images, Layers, PictureInPicture2, Sparkles, Volume2 } from "lucide-react";
+import { Clapperboard, Keyboard, MapPin, Maximize2, Minus, Plus, Redo2, Scissors, Trash2, Undo2, ZoomIn, Gauge, Crop, Images, Layers, PictureInPicture2, Sparkles, Volume2, Wand2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { edlDuration, otherTakes, reorderKept, splitAt, SPEEDS, swapTake, timeline, type CaptionStyle, type Edl, type MontageMark, type Rush } from "@/lib/montage";
 import { cn } from "@/lib/utils";
@@ -89,6 +89,7 @@ export function Timeline({
   onRemove,
   onMark,
   onBrollAsk,
+  onPassageAsk,
   className,
 }: {
   edl: Edl;
@@ -121,6 +122,8 @@ export function Timeline({
   onMark?: () => void;
   /** Asks Claude for B-roll on a passage of the timeline (seconds), with an optional note. */
   onBrollAsk?: (range: [number, number], note: string) => void;
+  /** Asks Claude to change only this passage of the edit (seconds), as the note says (METRI-10, Mac 0.26.0). */
+  onPassageAsk?: (range: [number, number], note: string) => void;
   /** Classes of the card, e.g. a height it must not pass: the tracks then scroll, the tools and the inspector stay. */
   className?: string;
 }) {
@@ -363,6 +366,8 @@ export function Timeline({
   const oldBroll = oldCaptions;
   /** Key moments and sound effects need the Mac 0.17.0. */
   const oldStage = !!workerVersion && (wv[0] ?? 0) === 0 && (wv[1] ?? 0) < 17;
+  /** Asking Claude to retouch one passage needs the Mac 0.26.0. */
+  const oldPassage = !!workerVersion && (wv[0] ?? 0) === 0 && (wv[1] ?? 0) < 26;
   const brange = selection?.kind === "brange" ? selection : undefined;
   const selSeg = selection?.kind === "seg" ? edl.segments.find((s) => s.id === selection.id) : undefined;
   const selZoom = selection?.kind === "zoom" ? zooms[selection.i] : undefined;
@@ -538,7 +543,7 @@ export function Timeline({
             })}
           </Track>
 
-          <Track label="B-roll" h={H.broll} onPointerDown={brollDown} empty={broll.length || brange ? undefined : "Clique pour ajouter un plan, ou glisse sur un passage pour demander du B-roll à Claude"}>
+          <Track label="B-roll" h={H.broll} onPointerDown={brollDown} empty={broll.length || brange ? undefined : "Clique pour ajouter un plan, ou glisse sur un passage pour demander du B-roll ou une retouche à Claude"}>
             {brange && (
               <div className="pointer-events-none absolute top-1 bottom-1 z-10 rounded-md border border-dashed border-accent bg-accent/10" style={{ left: brange.a * pps, width: Math.max(2, (brange.b - brange.a) * pps) }} />
             )}
@@ -689,6 +694,14 @@ export function Timeline({
             >
               <Trash2 className="size-3.5" /> Retirer le plan
             </Button>
+            {onPassageAsk && selSeg.kept && (() => {
+              const p = placed.find((x) => x.id === selSeg.id);
+              return p ? (
+                <Button size="sm" variant="ghost" title="Choisir ce plan comme passage à faire retoucher par Claude (glisse sur la piste B-roll pour en prendre plusieurs)" onClick={() => onSelect({ kind: "brange", a: p.start, b: p.end })}>
+                  <Wand2 className="size-3.5" /> Retouche par Claude…
+                </Button>
+              ) : null;
+            })()}
             {(() => {
               const takes = otherTakes(edl, selSeg.id);
               if (!takes.length) return null;
@@ -891,30 +904,45 @@ export function Timeline({
             <span className="tabular font-mono text-ink-3">
               Passage {fmtSec(brange.a)} → {fmtSec(brange.b)}
             </span>
+            {(onBrollAsk || onPassageAsk) && (
+              <input
+                value={askNote}
+                onChange={(e) => setAskNote(e.target.value)}
+                maxLength={1000}
+                placeholder="Ta demande pour Claude, par ex. garde la 2e prise, coupe la répétition (ou : du B-roll de livres)"
+                aria-label="Demande pour Claude sur ce passage"
+                className="h-7 min-w-48 flex-1 rounded-md border border-line-strong bg-surface px-2 text-[12.5px] outline-none focus:border-accent/60"
+              />
+            )}
+            {onPassageAsk && (
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={oldPassage || brange.b - brange.a < 0.5 || !askNote.trim()}
+                title={oldPassage ? "Mets à jour le programme du Mac (version 0.26.0)" : !askNote.trim() ? "Écris ce que Claude doit changer dans ce passage" : "Claude ne change que les phrases de ce passage (prises, coupes, ordre), le reste ne bouge pas"}
+                onClick={() => {
+                  onPassageAsk([brange.a, brange.b], askNote.trim());
+                  setAskNote("");
+                  onSelect(null);
+                }}
+              >
+                <Wand2 className="size-3.5" /> Claude, retouche ce passage
+              </Button>
+            )}
             {onBrollAsk && (
-              <>
-                <input
-                  value={askNote}
-                  onChange={(e) => setAskNote(e.target.value)}
-                  maxLength={500}
-                  placeholder="Consigne pour Claude (facultatif), par ex. des livres, pas de personnes"
-                  aria-label="Consigne pour Claude"
-                  className="h-7 min-w-48 flex-1 rounded-md border border-line-strong bg-surface px-2 text-[12.5px] outline-none focus:border-accent/60"
-                />
-                <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={oldBroll || brange.b - brange.a < 0.8}
-                  title={oldBroll ? "Mets à jour le programme du Mac (version 0.13.0)" : brange.b - brange.a < 0.8 ? "Choisis un passage d'au moins une seconde" : "Claude place 1 à 3 plans dans ce passage, le reste ne bouge pas"}
-                  onClick={() => {
-                    onBrollAsk([brange.a, brange.b], askNote.trim());
-                    setAskNote("");
-                    onSelect(null);
-                  }}
-                >
-                  <Sparkles className="size-3.5" /> Claude, propose du B-roll ici
-                </Button>
-              </>
+              <Button
+                size="sm"
+                variant={onPassageAsk ? "secondary" : "primary"}
+                disabled={oldBroll || brange.b - brange.a < 0.8}
+                title={oldBroll ? "Mets à jour le programme du Mac (version 0.13.0)" : brange.b - brange.a < 0.8 ? "Choisis un passage d'au moins une seconde" : "Claude place 1 à 3 plans dans ce passage, le reste ne bouge pas"}
+                onClick={() => {
+                  onBrollAsk([brange.a, brange.b], askNote.trim());
+                  setAskNote("");
+                  onSelect(null);
+                }}
+              >
+                <Sparkles className="size-3.5" /> Claude, propose du B-roll ici
+              </Button>
             )}
             <Button size="sm" variant="ghost" disabled={brange.b - brange.a < 0.5} onClick={() => addBroll(brange.a, brange.b - brange.a)}>
               <Plus className="size-3.5" /> Un plan sur tout le passage
@@ -927,7 +955,7 @@ export function Timeline({
           <span className="text-ink-2">Accroche affichée pendant {edl.title.until.toFixed(1)} s. Tire le bord droit pour changer la durée, et modifie le texte dans Réglages.</span>
         ) : (
           // How to add a zoom or B-roll is written in their empty tracks: one line is enough here.
-          <span className="text-pretty text-ink-3" title={`${HINT} Clique sur la piste Zooms ou B-roll pour en ajouter un. Glisse sur la piste B-roll pour choisir un passage et demander du B-roll à Claude.`}>
+          <span className="text-pretty text-ink-3" title={`${HINT} Clique sur la piste Zooms ou B-roll pour en ajouter un. Glisse sur la piste B-roll pour choisir un passage et demander à Claude du B-roll ou une retouche des phrases.`}>
             {HINT}
           </span>
         )}

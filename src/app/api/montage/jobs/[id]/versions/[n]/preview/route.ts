@@ -46,6 +46,7 @@ export async function POST(req: Request, { params }: Ctx) {
     // What the Mac has to say: a reel's fallbacks, or the B-roll Claude placed on a passage.
     if (typeof b.notes === "string" && b.notes.trim()) v.notes = b.notes.trim().slice(0, 2000);
     job.brollAsk = undefined;
+    job.passageAsk = undefined;
     // Like every answer, it carries no code (pageJob).
     return NextResponse.json({ job: pageJob(release(job, "review")) });
   } catch (e) {

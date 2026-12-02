@@ -255,6 +255,12 @@ function Review({
     setDirty(false);
     history.reset();
   };
+  /** Claude changes only one passage of the edit on screen (unsaved changes included), as asked (METRI-10). */
+  const askPassage = async (range: [number, number], note: string) => {
+    if (!draft || !(await call({ passageAsk: { range, note }, edl: draft }, "Claude retouche ce passage"))) return;
+    setDirty(false);
+    history.reset();
+  };
   /** A new version that handles the open review notes (and a few more words). */
   const revise = async (ids: string[], extra: string) => {
     const ok = await call({ revise: extra, notes: ids, model, effort }, ids.length ? `${ids.length} retour${ids.length > 1 ? "s" : ""} envoyé${ids.length > 1 ? "s" : ""} à Claude` : "Demande envoyée à Claude");
@@ -686,6 +692,7 @@ function Review({
                   onRemove={removeSelection}
                   onMark={canDraw ? () => void addNote() : undefined}
                   onBrollAsk={working ? undefined : askBroll}
+                  onPassageAsk={working ? undefined : askPassage}
                 />
               </div>
             )}

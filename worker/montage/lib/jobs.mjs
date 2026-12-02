@@ -5,7 +5,8 @@ import { join, basename } from "node:path";
 import { ensureDir, assertSpace, themeFor, log, round, withJobSignal, jobSignal, withUsage } from "./util.mjs";
 import { localRushes } from "./rushes.mjs";
 import { transcribe, sentences } from "./transcribe.mjs";
-import { proposeEdit, proposeBroll, writeScript, withModel } from "./claude.mjs";
+import { proposeEdit, proposeBroll, proposePassage, writeScript, withModel } from "./claude.mjs";
+import { applyPassage, passageLines, passageWindow } from "./passage.mjs";
 import { renderEdl } from "./render.mjs";
 import { makeStyle } from "./style.mjs";
 import { STAGE_KINDS, STAGE_ANIMS, BUILTIN_SFX } from "./stage.mjs";
@@ -337,6 +338,41 @@ async function handleJob(api, cfg, { job, action, rushes = [], media }) {
       const r = await renderEdl(cfg, { edl, rushPaths, theme, quality: "preview", style: job.style, dir: join(dir, "apercu"), onStep: (s, x) => step(s, 0.2 + 0.75 * x) });
       const upload = await api.upload(r.video, `apercu-${job.id}-v${v.n}.mp4`);
       await api.setPreview(job.id, v.n, upload, edl.broll || [], { notes: notes.filter(Boolean).join("\n") });
+      return;
+    }
+
+    if (action === "passage") {
+      // « Claude, change seulement ce passage » (METRI-10) : une nouvelle version où seules les phrases du passage ont
+      // changé ; si Claude échoue ou ne change rien, l'aperçu de la dernière version revient avec une note.
+      const v = job.versions[job.versions.length - 1];
+      const notes = [];
+      let next = null;
+      const win = passageWindow(v.edl, job.passageAsk?.range);
+      if (!win) notes.push("Aucune phrase gardée dans ce passage : rien n'a changé.");
+      else {
+        await step("Claude retouche le passage…", 0.05);
+        try {
+          const p = await proposePassage(cfg, { job, win, lines: passageLines(v.edl, win), note: job.passageAsk?.note, cwd: dir });
+          const r = applyPassage(v.edl, win, p);
+          if (r.changed) next = r.edl;
+          notes.push(...r.notes);
+        } catch (e) {
+          if (e?.cancelled || e?.code === "ABORT") throw e;
+          notes.push(`Claude n'a pas pu retoucher ce passage (${e.message.slice(0, 200)}) : rien n'a changé.`);
+        }
+      }
+      const edl = next || v.edl;
+      notes.push(...await withBroll(cfg, edl, step));
+      const r = await renderEdl(cfg, { edl, rushPaths, theme, quality: "preview", style: job.style, dir: join(dir, "apercu"), onStep: (s, x) => step(s, 0.2 + 0.75 * x) });
+      const text = [...notes, ...r.notes].filter(Boolean).join("\n");
+      if (next) {
+        const upload = await api.upload(r.video, `apercu-${job.id}-passage.mp4`);
+        await api.addVersion(job.id, { edl: next, notes: text, upload });
+        log(`[${job.id.slice(0, 8)}] passage retouché envoyé (${r.duration.toFixed(1)} s)`);
+      } else {
+        const upload = await api.upload(r.video, `apercu-${job.id}-v${v.n}.mp4`);
+        await api.setPreview(job.id, v.n, upload, edl.broll || [], { notes: text });
+      }
       return;
     }
 

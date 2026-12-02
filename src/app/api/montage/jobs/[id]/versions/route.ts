@@ -57,6 +57,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       v.preview = fs.existsSync(previewPath(job.id, v.n));
     }
     job.feedback = undefined;
+    job.passageAsk = undefined;
     if (reel) {
       job.marks = undefined;
       job.range = undefined;

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cleanEffort, cleanModel } from "@/lib/audio-ai";
 import { addUsage, cleanUsage } from "@/lib/costs";
-import { isVideoJob, MAX_ASSET_COUNT, MAX_RULES, MAX_SENT_NOTES, REEL_TARGETS, REEL_VIDEO } from "@/lib/montage";
+import { isVideoJob, MAX_ASSET_COUNT, PASSAGE_WORKER, MAX_RULES, MAX_SENT_NOTES, REEL_TARGETS, REEL_VIDEO } from "@/lib/montage";
 import { findAsset } from "@/server/library";
 import { listProjects } from "@/server/db";
 import { addRefImage, createStyle, saveProfile } from "@/server/profiles";
@@ -11,6 +11,7 @@ import { ingestVideo } from "@/server/media";
 import { applyCaptionRevision, failCaptionRevision, failRemake, remakeWritten } from "@/server/post-review";
 import { cleanEdl, cleanMarks, cleanReel, deleteJob, dropPreviews, EMPTY_EDL, getJob, addVersion, handToMac, pageJob, previewPath, queue, release, reportRun, restoreReel, saveJob, staleWrite, touchJob, touchWorker, workerKind, workerStatus } from "@/server/montage";
 import fs from "node:fs";
+import { atLeast } from "@/lib/worker-version";
 import { cleanCharteResult, cleanPlanResult, cleanStrategyResult } from "@/lib/strategy";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -37,6 +38,8 @@ type Body = {
   edl?: unknown;
   /** Face-cam edit: Claude proposes B-roll for this passage only, { range: [from, to], note? } (sent with the edl on screen). */
   brollAsk?: { range?: unknown; note?: unknown };
+  /** Face-cam edit: Claude changes only this passage, { range: [from, to], note } (sent with the edl on screen). */
+  passageAsk?: { range?: unknown; note?: unknown };
   /** Animated reel: the passage (seconds) a request is about, the version a request or an edit starts from, the edited plan. */
   range?: unknown;
   from?: unknown;
@@ -189,6 +192,26 @@ export async function PATCH(req: Request, { params }: Ctx) {
     const note = typeof b.brollAsk?.note === "string" ? b.brollAsk?.note.trim().slice(0, 500) : "";
     job.brollAsk = { range: [Math.round(a * 100) / 100, Math.round(z * 100) / 100], ...(note ? { note } : {}) };
     return NextResponse.json({ job: queue(job, "broll") });
+  }
+  if (b.passageAsk !== undefined) {
+    if (busy) return NextResponse.json({ error: "Le Mac travaille déjà sur ce montage" }, { status: 409 });
+    if (job.kind !== "montage") return NextResponse.json({ error: "Seulement pour une vidéo face caméra" }, { status: 400 });
+    const [a, z] = Array.isArray(b.passageAsk?.range) ? (b.passageAsk?.range as unknown[]).map(Number) : [];
+    if (!Number.isFinite(a) || !Number.isFinite(z) || a < 0 || z - a < 0.5 || z - a > 180) return NextResponse.json({ error: "Choisis un passage de 1 s à 3 min" }, { status: 400 });
+    const note = typeof b.passageAsk?.note === "string" ? b.passageAsk.note.trim().slice(0, 1000) : "";
+    if (!note) return NextResponse.json({ error: "Écris ce que Claude doit changer dans ce passage" }, { status: 400 });
+    const last = job.versions.at(-1);
+    const edl = b.edl !== undefined ? cleanEdl(b.edl, job.rushIds) : last?.edl;
+    if (typeof edl === "string") return NextResponse.json({ error: edl }, { status: 400 });
+    if (!edl || !last) return NextResponse.json({ error: "Pas encore de montage" }, { status: 400 });
+    // The edit on screen is what Claude starts from: unsaved changes become a version of their own (the « before »).
+    // Both cleaned the same way, so that an edit left as it was never makes an empty version.
+    const same = JSON.stringify(edl) === JSON.stringify(cleanEdl(structuredClone(last.edl), job.rushIds));
+    if (!same) addVersion(job, structuredClone(edl), "edit");
+    job.passageAsk = { range: [Math.round(a * 100) / 100, Math.round(z * 100) / 100], note };
+    // Only a Mac that knows the action takes the job (an older one would fail it).
+    if (!atLeast(job.minWorker, PASSAGE_WORKER)) job.minWorker = PASSAGE_WORKER;
+    return NextResponse.json({ job: queue(job, "passage") });
   }
   if (b.edl !== undefined) {
     if (busy) return NextResponse.json({ error: "Le Mac travaille déjà sur ce montage" }, { status: 409 });
