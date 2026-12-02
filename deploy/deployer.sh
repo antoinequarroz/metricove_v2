@@ -11,7 +11,7 @@
 #                                        revient à l'image d'avant ; --avec-base remet aussi la base sauvegardée
 #   deploy/deployer.sh etat              images en service et derniers déploiements
 #
-# Depuis le Mac : ssh antoine-vps ~/metricove-v2/deploy/deployer.sh
+# Depuis le Mac : ssh antoine-vps metricove-v2/deploy/deployer.sh
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"

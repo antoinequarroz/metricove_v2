@@ -39,4 +39,4 @@ jobs:
       - name: Commande de déploiement
         run: |
           echo "### Image prête" >> "$GITHUB_STEP_SUMMARY"
-          echo '`ssh antoine-vps ~/metricove-v2/deploy/deployer.sh` (ou `deployer.sh site ${{ github.sha }}`)' >> "$GITHUB_STEP_SUMMARY"
+          echo '`ssh antoine-vps metricove-v2/deploy/deployer.sh` (ou `deployer.sh site ${{ github.sha }}`)' >> "$GITHUB_STEP_SUMMARY"

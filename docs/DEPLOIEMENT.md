@@ -88,7 +88,7 @@ Si tu obtiens une 404, essaie sans `/api` (`https://postiz.antoinequarroz.ch/pub
 Depuis le Mac :
 
 ```bash
-ssh antoine-vps ~/metricove-v2/deploy/deployer.sh
+ssh antoine-vps metricove-v2/deploy/deployer.sh
 ```
 
 Le script met le dépôt à jour (`git pull`), tire `latest` et sauvegarde la base à chaud dans
