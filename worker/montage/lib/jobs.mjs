@@ -11,7 +11,7 @@ import { makeStyle } from "./style.mjs";
 import { STAGE_KINDS, STAGE_ANIMS, BUILTIN_SFX } from "./stage.mjs";
 import { timeline, toRush, toTimeline, FILLER, captionsOf, audioOf } from "./edl.mjs";
 import { listTracks } from "./audio.mjs";
-import { listBroll, resolveBroll } from "./broll.mjs";
+import { brollScope, listBroll, resolveBroll } from "./broll.mjs";
 import { writeCaption } from "./caption.mjs";
 import { makeCover } from "./cover.mjs";
 import { withFont } from "./fonts.mjs";
@@ -265,17 +265,19 @@ async function handleJob(api, cfg, { job, action, rushes = [], media }) {
       const tracks = audio.music.on && !audio.music.track ? listTracks(cfg) : [];
       const marks = writeMarks(job, cands, dir);
       const brollAuto = settings.brollAuto !== false;
+      const brollOk = brollAuto ? await brollFor(api, job) : undefined;
+      const mineBroll = brollAuto ? listBroll(cfg, brollOk) : [];
       const stage = settings.stageAuto !== false ? stageChoices(job) : null;
       // Images d'inspiration du style (images clés d'un créateur copié, captures choisies par Antoine) : Claude les regarde.
       const insp = await referenceImages(api, job, join(dir, "inspiration"));
-      const p = await proposeEdit(cfg, { job, cands, previous, marks, captions, tracks, broll: brollAuto ? listBroll(cfg) : null, stage, inspiration: insp.files.map((f) => join("inspiration", basename(f))), cwd: dir }).finally(insp.clean);
-      const edl = buildEdl(job, cands, p, { settings, captions, tracks, stage });
+      const p = await proposeEdit(cfg, { job, cands, previous, marks, captions, tracks, broll: brollAuto ? mineBroll : null, stage, inspiration: insp.files.map((f) => join("inspiration", basename(f))), cwd: dir }).finally(insp.clean);
+      const edl = buildEdl(job, cands, p, { settings, captions, tracks, stage, mine: mineBroll });
       // Les textes posés à la main restent d'une proposition à l'autre.
       if (last?.edl.texts?.length) edl.texts = last.edl.texts;
       const bnotes = [];
       if (edl.broll?.length) {
         await step("Recherche du B-roll…", 0.45);
-        const b = await resolveBroll(cfg, edl.broll, edl.format);
+        const b = await resolveBroll(cfg, edl.broll, edl.format, brollOk);
         edl.broll = b.broll; bnotes.push(...b.notes);
       }
       await step("Rendu de l'aperçu…", 0.5);
@@ -313,7 +315,7 @@ async function handleJob(api, cfg, { job, action, rushes = [], media }) {
           if (t >= a - 0.05 && t < b) words.push({ t, w: w.w });
         }
         try {
-          const mine = listBroll(cfg);
+          const mine = listBroll(cfg, await brollFor(api, job));
           const p = await proposeBroll(cfg, { job, range: [a, b], words, mine, note: job.brollAsk?.note, cwd: dir });
           const shots = [];
           for (const x of (p.shots || []).slice(0, 3)) {
@@ -394,6 +396,18 @@ async function handleJob(api, cfg, { job, action, rushes = [], media }) {
   }
 }
 
+/** Le filtre des plans B-roll pour le projet de la tâche (brollScope) ; sans la liste des projets, tous les plans. */
+async function brollFor(api, job) {
+  if (!job.projectId || api.dryRun) return undefined;
+  try {
+    const r = await api.req("GET", "/api/projects");
+    return brollScope(Array.isArray(r?.projects) ? r.projects : [], job.projectId);
+  } catch (e) {
+    log(`[${job.id.slice(0, 8)}] projets illisibles (${e.message}) : tous les plans B-roll sont proposés`);
+    return undefined;
+  }
+}
+
 /** Plans de B-roll sans source (ajoutés ou changés à la main) : cherchés avant le rendu. */
 async function withBroll(cfg, edl, step) {
   if (!edl.broll?.some((s) => !s.source || !s.thumb)) return [];
@@ -429,7 +443,7 @@ export function stageChoices(job) {
   return { illustrations: list(job.assets?.illustrations).slice(0, 40), sfx: list(job.assets?.sfx).slice(0, 40), builtin: BUILTIN_SFX };
 }
 
-export function buildEdl(job, cands, p, { settings = {}, captions = {}, tracks = [], stage = null } = {}) {
+export function buildEdl(job, cands, p, { settings = {}, captions = {}, tracks = [], stage = null, mine = null } = {}) {
   const byId = Object.fromEntries(cands.map((c) => [c.id, c]));
   const refs = (list) => {
     const m = {};
@@ -437,11 +451,18 @@ export function buildEdl(job, cands, p, { settings = {}, captions = {}, tracks =
     return m;
   };
   const cuts = refs(p.cuts), hls = refs(p.highlights);
+  // Noms propres mal transcrits, corrigés par Claude : un seul mot, jamais une phrase réécrite.
+  const fix = {};
+  for (const f of p.fixes || []) {
+    const t = String(f.text || "").trim();
+    if (t && !/\s/.test(t) && t.length <= 40) (fix[f.id] ||= {})[f.word] = t;
+  }
   const emo = {};
   if (captions.on !== false && captions.emoji) for (const e of p.emojis || []) if (e.emoji) (emo[e.id] ||= {})[e.word] = String(e.emoji).slice(0, 8);
   const wordsOf = (c) => {
     const ws = c.words.map((w, i) => ({
       ...w,
+      ...(fix[c.id]?.[i] ? { w: fix[c.id][i] } : {}),
       ...(cuts[c.id]?.has(i) || FILLER.test(w.w) ? { cut: true } : {}),
       ...(hls[c.id]?.has(i) ? { hl: true } : {}),
       ...(emo[c.id]?.[i] ? { emoji: emo[c.id][i] } : {}),
@@ -449,15 +470,16 @@ export function buildEdl(job, cands, p, { settings = {}, captions = {}, tracks =
     if (ws.every((w) => w.cut)) ws.forEach((w) => delete w.cut); // une phrase n'est jamais vidée par les mots coupés
     return ws;
   };
+  const textOf = (c) => (fix[c.id] ? c.words.map((w, i) => fix[c.id][i] || w.w).join(" ") : c.text);
   const seen = new Set();
   const segments = [];
   for (const o of p.order || []) {
     const c = byId[o.id];
     if (!c || seen.has(o.id)) continue;
     seen.add(o.id);
-    segments.push({ id: c.id, rush: c.rush, in: c.in, out: c.out, text: c.text, kept: !!o.kept, ...(o.kept ? {} : { reason: o.reason || "coupé" }), words: wordsOf(c) });
+    segments.push({ id: c.id, rush: c.rush, in: c.in, out: c.out, text: textOf(c), kept: !!o.kept, ...(o.kept ? {} : { reason: o.reason || "coupé" }), words: wordsOf(c) });
   }
-  for (const c of cands) if (!seen.has(c.id)) segments.push({ id: c.id, rush: c.rush, in: c.in, out: c.out, text: c.text, kept: false, reason: "non retenu", words: wordsOf(c) });
+  for (const c of cands) if (!seen.has(c.id)) segments.push({ id: c.id, rush: c.rush, in: c.in, out: c.out, text: textOf(c), kept: false, reason: "non retenu", words: wordsOf(c) });
   const hooks = [...new Set([p.title?.text, ...(p.hooks || [])].map((h) => String(h || "").trim()).filter(Boolean))].slice(0, 3);
   const titleText = p.title === null ? "" : p.title?.text?.trim() || hooks[0] || "";
   const edl = {
@@ -484,7 +506,7 @@ export function buildEdl(job, cands, p, { settings = {}, captions = {}, tracks =
       const at = round(toTimeline(s, w.t0));
       const dur = round(Math.min(3, Math.max(1.5, Number(x.dur) || 2), total - at));
       if (dur < 1 || shots.some((o) => at < o.at + o.dur && o.at < at + dur)) continue;
-      shots.push({ at, dur, query: String(x.query).trim().slice(0, 80), mode: x.mode === "pip" ? "pip" : "full", ...(x.file ? { source: "mine", ref: String(x.file) } : {}) });
+      shots.push({ at, dur, query: String(x.query).trim().slice(0, 80), mode: x.mode === "pip" ? "pip" : "full", ...(x.file && (!mine || mine.includes(String(x.file))) ? { source: "mine", ref: String(x.file) } : {}) });
     }
     edl.broll = shots.sort((a, b) => a.at - b.at).slice(0, 5);
   }

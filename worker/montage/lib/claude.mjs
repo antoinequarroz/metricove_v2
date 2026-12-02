@@ -20,6 +20,10 @@ const PROPOSAL_SCHEMA = {
     },
     cuts: wordRefs("Mots à retirer à l'intérieur des phrases gardées (« euh », bégaiement, mot répété, faux départ) : indices des mots dans la phrase."),
     highlights: wordRefs("Mots clés à mettre en couleur dans les sous-titres : indices des mots dans la phrase."),
+    fixes: {
+      type: "array", description: "Mots mal transcrits dans les phrases gardées (nom propre, marque, nom du projet) : indice du mot et orthographe juste.",
+      items: { type: "object", required: ["id", "word", "text"], properties: { id: { type: "string" }, word: { type: "integer" }, text: { type: "string" } } },
+    },
     emojis: { type: "array", items: { type: "object", required: ["id", "word", "emoji"], properties: { id: { type: "string" }, word: { type: "integer" }, emoji: { type: "string" } } } },
     hooks: { type: "array", items: { type: "string" }, description: "3 accroches différentes (3 à 7 mots)." },
     title: { type: ["object", "null"], properties: { text: { type: "string" } }, description: "La meilleure des 3 accroches (ou null)." },
@@ -170,6 +174,7 @@ RÈGLES
 - Garde un ordre logique : accroche forte en premier, puis le développement, puis l'appel à l'action.
 - Respecte la durée visée en additionnant (out − in) des phrases gardées.
 - N'invente aucun mot : on ne monte que ce qui a été dit.
+- Orthographe (fixes) : la transcription automatique écorche les noms propres (nom d'Antoine, du projet, d'une marque, d'un outil). Si un mot gardé est un nom mal écrit et que le brief, le texte prévu ou le profil donne la bonne orthographe, corrige-le (word = indice du mot, text = le mot juste, ponctuation comprise). Rien d'autre : pas de reformulation.
 - Accroches (hooks) : 3 propositions différentes de 3 à 7 mots percutants, affichées en ouverture ; title.text = la meilleure des 3 (null si inutile).
 - Carton de fin (endCard.text) : l'appel à l'action en 2 à 6 mots ; null si aucun.
 - Zooms : environ une coupe sur deux (le rendu alterne zoom avant et zoom arrière, dans l'ordre), plus les moments forts ; scale 1.06 à 1.15. Indique l'id de la phrase.

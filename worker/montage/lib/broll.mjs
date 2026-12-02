@@ -16,18 +16,36 @@ export const setBrollApi = (api) => { API = api; };
 
 export const brollDir = (cfg) => ensureDir(home(cfg.brollDir || "~/Movies/Metricove/broll"));
 const cacheDir = (cfg) => ensureDir(home(cfg.brollCache || "~/Movies/Metricove/broll-cache"));
-export const listBroll = (cfg) => readdirSync(brollDir(cfg)).filter((f) => VIDEO.test(f) && !f.startsWith(".")).sort((a, b) => a.localeCompare(b, "fr"));
+/** Les plans du dossier ; `ok` (brollScope) garde seulement ceux qui vont avec le projet de la vidéo. */
+export const listBroll = (cfg, ok = () => true) => readdirSync(brollDir(cfg)).filter((f) => VIDEO.test(f) && !f.startsWith(".") && ok(f)).sort((a, b) => a.localeCompare(b, "fr"));
 
 const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 const tokens = (s) => norm(s).split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !STOP.has(w));
 /** Mot proche : même racine (pluriels, féminins). */
 const near = (a, b) => a === b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b.slice(0, Math.max(4, b.length - 2))) || b.startsWith(a.slice(0, Math.max(4, a.length - 2)))));
 
+const key = (s) => norm(s).replace(/[^a-z0-9]+/g, "");
+
+/**
+ * Les plans qui vont avec le projet de la vidéo (METRI-7) : un fichier nommé d'après un AUTRE projet de Metricove
+ * (« livrematch-fourth-wing.mp4 ») ne sert qu'aux vidéos de ce projet. Les autres fichiers servent partout.
+ * `projects` = [{ id, name }] de Metricove ; renvoie un filtre `(fichier) => boolean`.
+ */
+export function brollScope(projects = [], projectId) {
+  const own = key(projects.find((p) => p.id === projectId)?.name);
+  const others = projects.filter((p) => p.id !== projectId).map((p) => key(p.name)).filter((k) => k.length >= 4 && k !== own && !(own && own.startsWith(k)));
+  if (!others.length) return () => true;
+  return (f) => {
+    const k = key(basename(f, extname(f)));
+    return (own.length >= 4 && k.startsWith(own)) || !others.some((o) => k.startsWith(o));
+  };
+}
+
 /** Meilleur fichier du dossier pour une recherche (au moins un mot en commun), ou null. */
-export function matchMine(cfg, query) {
+export function matchMine(cfg, query, ok) {
   const q = tokens(query);
   let best = null, score = 0;
-  for (const f of listBroll(cfg)) {
+  for (const f of listBroll(cfg, ok)) {
     const t = tokens(basename(f, extname(f)));
     const sc = q.filter((w) => t.some((x) => near(w, x))).length / Math.max(q.length, 1);
     if (sc > score) { best = f; score = sc; }
@@ -169,7 +187,7 @@ async function thumbOf(file, sizes = [[160, 6], [120, 10]], max = 40000, at = 0.
  * Cherche les plans sans source : dossier d'abord, puis Pexels. Remplit source, ref, thumb.
  * Renvoie { broll, files, notes } : `broll` sans les plans introuvables, `files[i]` = fichier local du plan i.
  */
-export async function resolveBroll(cfg, list = [], format = "9:16") {
+export async function resolveBroll(cfg, list = [], format = "9:16", ok) {
   const out = [], files = [], notes = [], used = new Set();
   let noKey = false;
   for (const shot of list) {
@@ -178,7 +196,7 @@ export async function resolveBroll(cfg, list = [], format = "9:16") {
     if (!file) {
       // Le plan d'avant est introuvable : on en cherche un autre, sans garder ce qui allait avec l'ancien fichier.
       delete s.source; delete s.ref; delete s.thumb; delete s.url; delete s.from;
-      const mine = matchMine(cfg, s.query);
+      const mine = matchMine(cfg, s.query, ok);
       if (mine) { s.source = "mine"; s.ref = mine; file = join(brollDir(cfg), mine); }
       else if (cfg.pexelsKey) {
         try {
