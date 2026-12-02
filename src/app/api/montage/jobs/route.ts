@@ -13,6 +13,7 @@ import { MAX_FOCUS, MAX_PLAN_ITEMS, MAX_SOURCE_TEXT, MAX_SOURCES, PLAN_DAYS, PLA
 import { sourceFile } from "@/server/sources";
 import { listNotes } from "@/server/review-notes";
 import { budgetBlock } from "@/server/costs";
+import { planChanges } from "@/server/learnings";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +54,8 @@ type Body = {
   brief?: Partial<MontageJob["brief"]>;
   rushIds?: string[];
   script?: string;
+  /** kind "plan": the changes from the statistics Antoine kept (METRI-78), by key. */
+  results?: unknown;
   // kind "caption"
   accountIds?: string[];
   draft?: string;
@@ -534,6 +537,9 @@ function planJob(b: Body) {
     .slice(-40)
     .map((p) => ({ date: dayOf(p.scheduledAt), text: p.caption.replace(/\s+/g, " ").trim().slice(0, 160) || "(sans texte)" }));
   const focus = typeof b.focus === "string" ? b.focus.replace(/\s+/g, " ").trim().slice(0, MAX_FOCUS) : "";
+  // What the statistics say (METRI-78), only the changes kept on the page; worked out again here, never taken from the page.
+  const kept = Array.isArray(b.results) ? (b.results as unknown[]).filter((k): k is string => typeof k === "string") : [];
+  const changes = kept.length ? planChanges(project.id).filter((c) => kept.includes(c.key)) : [];
   const voice = voiceOf(project.id);
   if (voice) delete voice.strategy;
   const now = new Date().toISOString();
@@ -555,6 +561,7 @@ function planJob(b: Body) {
       networks,
       accounts: accounts.map((a) => ({ network: a.network, handle: a.handle })),
       ...(focus ? { focus } : {}),
+      ...(changes.length ? { results: changes.map((c) => c.prompt), adjusted: changes.map((c) => c.text) } : {}),
       strategy: profile.strategy.trim(),
       taken,
     },
