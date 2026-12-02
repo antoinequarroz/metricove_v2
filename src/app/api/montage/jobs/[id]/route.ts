@@ -7,7 +7,7 @@ import { addRefImage, createStyle, saveProfile } from "@/server/profiles";
 import { cleanVideoLook, MAX_REF_IMAGES } from "@/lib/profiles";
 import { markSent, notesAsMarks } from "@/server/review-notes";
 import { ingestVideo } from "@/server/media";
-import { applyCaptionRevision, failCaptionRevision } from "@/server/post-review";
+import { applyCaptionRevision, failCaptionRevision, failRemake, remakeWritten } from "@/server/post-review";
 import { cleanEdl, cleanMarks, cleanReel, deleteJob, dropPreviews, EMPTY_EDL, getJob, addVersion, handToMac, pageJob, previewPath, queue, release, reportRun, restoreReel, saveJob, staleWrite, touchJob, touchWorker, workerKind, workerStatus } from "@/server/montage";
 import fs from "node:fs";
 import { cleanCharteResult, cleanPlanResult, cleanStrategyResult } from "@/lib/strategy";
@@ -94,7 +94,9 @@ export async function PATCH(req: Request, { params }: Ctx) {
     job.action = null;
     // A regeneration asked for and then cancelled is over: a later request to Claude retouches the last version.
     job.regen = undefined;
-    return NextResponse.json({ job: pageJob(release(job, "cancelled")) });
+    const cancelled = release(job, "cancelled");
+    failRemake(cancelled, "Demande annulée dans le Studio.");
+    return NextResponse.json({ job: pageJob(cancelled) });
   }
   if (b.withdraw) {
     // The Mac is off or busy and the request waits: take it back, the reel returns to its last version with a video.
@@ -237,7 +239,10 @@ export async function PATCH(req: Request, { params }: Ctx) {
       return NextResponse.json({ job: pageJob(release(job, "review")) });
     }
     if (job.kind === "caption") failCaptionRevision(job);
-    return NextResponse.json({ job: pageJob(release(job, "failed")) });
+    const failed = release(job, "failed");
+    // « Refaire en… » of a post waiting for validation: the post shows the error and stays as it was.
+    failRemake(failed);
+    return NextResponse.json({ job: pageJob(failed) });
   }
   if (b.status === "done" && job.kind === "script") {
     job.script = (b.script ?? "").slice(0, 10_000);
@@ -264,7 +269,10 @@ export async function PATCH(req: Request, { params }: Ctx) {
       .filter((s) => s.title || s.body);
     if (!slides.length) return NextResponse.json({ error: "Post vide" }, { status: 400 });
     job.post.result = { caption, slides };
-    return NextResponse.json({ job: pageJob(release(job, "done")) });
+    const done = release(job, "done");
+    // « Refaire en… » : the page that has « À valider » open draws the slides and attaches them to the post.
+    remakeWritten(done);
+    return NextResponse.json({ job: pageJob(done) });
   }
   if (b.status === "done" && job.kind === "brand" && job.brand) {
     const result = job.brand.mode === "charte" ? cleanCharteResult(b.brand) : cleanStrategyResult(b.brand);
@@ -335,7 +343,9 @@ export async function PATCH(req: Request, { params }: Ctx) {
 /** Deletes a job and its previews. The final video stays in the library. */
 export async function DELETE(_req: Request, { params }: Ctx) {
   const { id } = await params;
-  if (!getJob(id)) return NextResponse.json({ error: "Montage introuvable" }, { status: 404 });
+  const job = getJob(id);
+  if (!job) return NextResponse.json({ error: "Montage introuvable" }, { status: 404 });
+  failRemake(job, "La demande a été retirée du Mac.");
   deleteJob(id);
   return NextResponse.json({ ok: true });
 }

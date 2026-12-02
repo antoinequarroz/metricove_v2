@@ -2,12 +2,14 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { postChecks } from "@/lib/checks";
-import type { MontageJob } from "@/lib/montage";
+import { REEL_VIDEO, VIDEO_WORKER, type MontageJob } from "@/lib/montage";
 import { NETWORK_ORDER } from "@/lib/networks";
-import type { Network, Post, PostReview } from "@/lib/types";
+import { noteLines } from "@/lib/profiles";
+import type { Network, Post, PostReview, PostVersion, RemakeKind } from "@/lib/types";
 import { DATA_DIR, getMedia, getMediaRow, getPost, listAccounts, listProjects, savePost } from "./db";
-import { saveJob } from "./montage";
-import { voiceOf } from "./profiles";
+import { ingestVideo } from "./media";
+import { dropPreviews, previewPath, release, saveJob } from "./montage";
+import { profileOf, saveProfile, voiceOf } from "./profiles";
 import { tick } from "./scheduler";
 
 /** Longest request Antoine can write on a post. */
@@ -45,6 +47,7 @@ function problemOf(post: Post) {
 export function approvePost(post: Post, opts: { at?: string; now?: boolean } = {}): Post | string {
   if (post.status !== "review" && post.status !== "draft") return "Ce post n'attend pas de validation.";
   if (post.review?.notes.some((n) => n.state === "pending")) return "Claude corrige encore ce post : attends sa nouvelle version.";
+  if (remaking(post)) return "Claude refait encore ce post : attends sa nouvelle version.";
   const when = new Date(opts.at ?? post.scheduledAt);
   if (isNaN(when.getTime())) return "Date invalide";
   if (when <= new Date() && !opts.now) return "La date proposée est passée : choisis une nouvelle date.";
@@ -71,6 +74,7 @@ export function commentPost(post: Post, text: string): Post | string {
   const request = text.trim().slice(0, MAX_REVIEW_NOTE);
   if (!request) return "Écris ce que Claude doit changer.";
   if (post.review?.notes.some((n) => n.state === "pending")) return "Claude corrige déjà ce post.";
+  if (remaking(post)) return "Claude refait ce post : attends sa nouvelle version.";
   const accounts = listAccounts().filter((a) => post.accountIds.includes(a.id));
   if (!accounts.length) return "Le post n'a plus de compte.";
   const networks = NETWORK_ORDER.filter((n: Network) => accounts.some((a) => a.network === n));
@@ -151,9 +155,218 @@ export function failCaptionRevision(job: MontageJob) {
 
 /** A request whose job disappeared (deleted from the Mac's list) no longer blocks the post. */
 export function releaseLostNote(post: Post, jobExists: (id: string) => boolean): Post {
-  if (!post.review?.notes.some((n) => n.state === "pending" && n.jobId && !jobExists(n.jobId))) return post;
+  const lostNote = post.review?.notes.some((n) => n.state === "pending" && n.jobId && !jobExists(n.jobId));
+  const r = post.review?.remake;
+  const lostRemake = !!r && r.state !== "failed" && !jobExists(r.jobId);
+  if (!post.review || (!lostNote && !lostRemake)) return post;
   const notes = post.review.notes.map((n) => (n.state === "pending" && n.jobId && !jobExists(n.jobId) ? { ...n, state: "failed" as const, error: "La demande a été retirée du Mac." } : n));
-  const next = { ...post, review: { ...post.review, notes } };
+  const remake = lostRemake && r ? { ...r, state: "failed" as const, error: "La demande a été retirée du Mac." } : post.review.remake;
+  const next = { ...post, review: { ...post.review, notes, remake } };
+  savePost(next);
+  return next;
+}
+
+/* ---------- « Refaire en… » (METRI-55) ---------- */
+
+/** Claude is making a new version of the post in another format. */
+const remaking = (post: Post) => !!post.review?.remake && post.review.remake.state !== "failed";
+
+export const REMAKE_LABEL: Record<RemakeKind, string> = { carousel: "carrousel", photo: "post photo", reel: "reel animé" };
+
+/** The version the post has now, as it is kept in its history. */
+const versionOf = (post: Post, remade?: RemakeKind): PostVersion => ({
+  caption: post.caption,
+  at: new Date().toISOString(),
+  ...(post.mediaId ? { mediaId: post.mediaId } : {}),
+  ...(post.mediaIds?.length ? { mediaIds: post.mediaIds } : {}),
+  ...(post.format ? { format: post.format } : {}),
+  ...(remade ? { remade } : {}),
+});
+
+const MAX_VERSIONS = 10;
+
+/**
+ * « Refaire en… » on a post waiting for validation: Claude makes it again in another format from its text, by itself.
+ * A carousel or a photo: Claude writes the slides (a "post" job), the page draws them in the project's look and
+ * attaches them (attachRemake). A reel: the Mac makes a video reel; its first video replaces the post's media
+ * (applyReelRemake). The post stays in « À valider » and its old version stays in the history.
+ */
+export function remakePost(post: Post, raw: unknown): Post | string {
+  if (post.status !== "review" && post.status !== "draft") return "Ce post n'attend pas de validation.";
+  const kind = (["carousel", "photo", "reel"] as const).find((k) => k === raw);
+  if (!kind) return "Format inconnu";
+  if (post.review?.notes.some((n) => n.state === "pending")) return "Claude corrige déjà ce post.";
+  if (remaking(post)) return "Claude refait déjà ce post.";
+  const accounts = listAccounts().filter((a) => post.accountIds.includes(a.id));
+  if (!accounts.length) return "Le post n'a plus de compte.";
+  const networks = NETWORK_ORDER.filter((n: Network) => accounts.some((a) => a.network === n));
+  const media = post.mediaId ? getMedia(post.mediaId) : undefined;
+  const subject = post.caption.trim() || media?.title || "";
+  if (subject.length < REEL_VIDEO.minRequest) return "Le post n'a pas assez de texte pour que Claude le refasse : écris d'abord sa légende.";
+  const project = projectOf(post);
+  const now = new Date().toISOString();
+  const base = { id: crypto.randomUUID(), projectId: project?.id, status: "queued" as const, forPost: post.id, rushIds: [], versions: [], createdAt: now, updatedAt: now };
+  let job: MontageJob;
+  if (kind === "reel") {
+    if (!project) return "Le post n'appartient à aucun projet : refais-le depuis le Studio.";
+    // The logo stays out of the job (the Mac gets it when it takes the job), as in the Studio.
+    const { logo: _logo, ...stored } = profileOf(project).look;
+    void _logo;
+    job = {
+      ...base,
+      kind: "motion",
+      title: `Reel animé : ${(subject.split("\n")[0] ?? subject).slice(0, 60)}`,
+      action: "motion",
+      brief: { format: "9:16" },
+      motion: {
+        mode: "video",
+        scenes: [],
+        request: [`Refais ce post en reel vertical, avec le même message. Écris aussi sa description.`, "", "POST À REFAIRE :", subject].join("\n").slice(0, REEL_VIDEO.request),
+        source: "post",
+        music: true,
+        logo: true,
+        look: stored,
+        project: project?.name,
+      },
+      minWorker: VIDEO_WORKER,
+    };
+  } else {
+    job = {
+      ...base,
+      kind: "post",
+      title: `Post : ${subject.split("\n")[0] ?? subject}`.slice(0, 120),
+      voice: voiceOf(project?.id),
+      action: "post",
+      brief: { format: "4:5" },
+      post: {
+        idea: [kind === "carousel" ? "Refais ce post en carrousel, avec le même message." : "Refais ce post en un seul visuel, avec le même message.", "", subject].join("\n").slice(0, 3000),
+        slides: kind === "carousel" ? 5 : 1,
+        networks,
+        accounts: accounts.map((a) => ({ network: a.network, handle: a.handle })),
+        project: project?.name,
+      },
+    };
+  }
+  saveJob(job, null);
+  const review = post.review ?? emptyReview();
+  const next: Post = { ...post, review: { ...review, remake: { kind, jobId: job.id, at: now, state: "pending" } } };
+  savePost(next);
+  return next;
+}
+
+/** The post a remake job is for, while it still waits for this job. */
+function remakeTarget(job: MontageJob) {
+  const post = job.forPost ? getPost(job.forPost) : undefined;
+  return post?.review?.remake?.jobId === job.id ? post : undefined;
+}
+
+/** The remake could not be made: the post shows why and can be validated as it is, or remade again. */
+export function failRemake(job: MontageJob, error = job.error) {
+  const post = remakeTarget(job);
+  if (!post?.review?.remake) return;
+  savePost({ ...post, review: { ...post.review, remake: { ...post.review.remake, state: "failed", error: (error || "Erreur inconnue").slice(0, 300) } } });
+}
+
+/** A post the remake arrives too late for (validated, published or deleted meanwhile). */
+function tooLate(post: Post) {
+  return post.status !== "review" && post.status !== "draft";
+}
+
+/** Claude wrote the slides of a carousel or photo remake: the page that has « À valider » open draws them. */
+export function remakeWritten(job: MontageJob) {
+  const post = remakeTarget(job);
+  if (!post?.review?.remake) return;
+  if (tooLate(post)) return failRemake(job, "Le post était déjà validé.");
+  savePost({ ...post, review: { ...post.review, remake: { ...post.review.remake, state: "render" } } });
+}
+
+/** The first video of a reel remake: it goes to the library and replaces the post's media; the job is over. */
+export function applyReelRemake(job: MontageJob, n: number): boolean {
+  const post = remakeTarget(job);
+  if (!post?.review?.remake) return false;
+  const file = previewPath(job.id, n);
+  if (!fs.existsSync(file)) return false;
+  const { media } = ingestVideo(file, "reel.mp4", { title: job.title.replace(/^Reel animé : /, ""), source: "claude-code" });
+  job.approved = n;
+  job.mediaId = media.id;
+  dropPreviews(job.id);
+  job.versions.forEach((v) => (v.preview = false));
+  release(job, "done");
+  if (tooLate(post)) {
+    failRemake(job, "Le post était déjà validé : le reel est dans Médias.");
+    return true;
+  }
+  const caption = job.versions.find((v) => v.n === n)?.reel?.video?.caption?.trim();
+  const review = post.review;
+  savePost({
+    ...post,
+    caption: caption || post.caption,
+    mediaId: media.id,
+    mediaIds: undefined,
+    format: undefined,
+    youtube: post.youtube ? { ...post.youtube, format: media.duration <= 180 ? "short" : "video" } : post.youtube,
+    review: { ...review, versions: [...review.versions, versionOf(post, "reel")].slice(-MAX_VERSIONS), remake: undefined },
+  });
+  return true;
+}
+
+/**
+ * The page drew the slides of a carousel or photo remake and sent them to the library: they become the post's media,
+ * with the caption Claude wrote. Only the remake the post waits for, once: a second page gets an error.
+ */
+export function attachRemake(post: Post, job: MontageJob | undefined, raw: unknown): Post | string {
+  const r = post.review?.remake;
+  if (!r || !job || r.jobId !== job.id || r.state !== "render") return "Cette nouvelle version est déjà arrivée.";
+  if (tooLate(post)) return "Ce post n'attend plus de validation.";
+  const ids = (Array.isArray(raw) ? raw : []).filter((id): id is string => typeof id === "string" && !!getMedia(id)).slice(0, 10);
+  if (!ids.length) return "Visuels introuvables";
+  const caption = job.post?.result?.caption.trim();
+  const next: Post = {
+    ...post,
+    caption: caption || post.caption,
+    mediaId: ids[0],
+    mediaIds: ids.length > 1 ? ids : undefined,
+    format: "feed",
+    youtube: undefined,
+    review: { ...post.review!, versions: [...post.review!.versions, versionOf(post, r.kind)].slice(-MAX_VERSIONS), remake: undefined },
+  };
+  savePost(next);
+  return next;
+}
+
+/** Back to an earlier version: it becomes the post again, and the version it had goes to the history. */
+export function restoreVersion(post: Post, at: unknown): Post | string {
+  if (post.status !== "review" && post.status !== "draft") return "Ce post n'attend pas de validation.";
+  if (remaking(post) || post.review?.notes.some((n) => n.state === "pending")) return "Claude travaille sur ce post : attends sa nouvelle version.";
+  const v = post.review?.versions.find((x) => x.at === at);
+  if (!v || !post.review) return "Version introuvable";
+  const hasMedia = !!(v.mediaId || v.mediaIds?.length);
+  const next: Post = {
+    ...post,
+    caption: v.caption,
+    ...(hasMedia ? { mediaId: v.mediaId ?? v.mediaIds?.[0], mediaIds: v.mediaIds, format: v.format } : {}),
+    review: { ...post.review, versions: [...post.review.versions.filter((x) => x !== v), versionOf(post)].slice(-MAX_VERSIONS) },
+  };
+  savePost(next);
+  return next;
+}
+
+/**
+ * « Garder comme règle » : a request Antoine made on a post becomes a note of the project's style, so Claude follows
+ * it on the next posts (the notes travel in the tone, voiceOf).
+ */
+export function keepAsRule(post: Post, noteId: unknown): Post | string {
+  const note = post.review?.notes.find((n) => n.id === noteId);
+  if (!note || !post.review) return "Demande introuvable";
+  const project = projectOf(post);
+  if (!project) return "Le post n'appartient à aucun projet.";
+  const profile = profileOf(project);
+  const rule = note.text.replace(/\s+/g, " ").trim();
+  if (!noteLines(profile.notes).includes(rule)) {
+    const saved = saveProfile(project, { notes: [profile.notes.trim(), rule].filter(Boolean).join("\n") });
+    if (typeof saved === "string") return saved;
+  }
+  const next: Post = { ...post, review: { ...post.review, notes: post.review.notes.map((n) => (n.id === note.id ? { ...n, kept: true } : n)) } };
   savePost(next);
   return next;
 }
