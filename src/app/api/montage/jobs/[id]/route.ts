@@ -8,7 +8,7 @@ import { cleanVideoLook, MAX_REF_IMAGES } from "@/lib/profiles";
 import { markSent, notesAsMarks } from "@/server/review-notes";
 import { ingestVideo } from "@/server/media";
 import { applyCaptionRevision, failCaptionRevision } from "@/server/post-review";
-import { cleanEdl, cleanMarks, cleanReel, deleteJob, dropPreviews, EMPTY_EDL, getJob, addVersion, pageJob, previewPath, queue, release, reportRun, restoreReel, saveJob, staleWrite, touchJob, touchWorker, workerKind, workerStatus } from "@/server/montage";
+import { cleanEdl, cleanMarks, cleanReel, deleteJob, dropPreviews, EMPTY_EDL, getJob, addVersion, handToMac, pageJob, previewPath, queue, release, reportRun, restoreReel, saveJob, staleWrite, touchJob, touchWorker, workerKind, workerStatus } from "@/server/montage";
 import fs from "node:fs";
 import { cleanCharteResult, cleanPlanResult, cleanStrategyResult } from "@/lib/strategy";
 
@@ -224,6 +224,9 @@ export async function PATCH(req: Request, { params }: Ctx) {
   const stale = fromWorker ? staleWrite(job, b.run, undefined, workerKind(req)) : undefined;
   if (stale) return NextResponse.json({ error: stale }, { status: 409 });
   if (b.status === "failed") {
+    // A reel the cloud could not make goes to the Mac once, instead of failing (the Mac's own failure stays final).
+    const handed = handToMac(job, workerKind(req), b.error ?? "erreur inconnue");
+    if (handed) return NextResponse.json({ job: pageJob(handed) });
     job.error = (b.error ?? "Erreur inconnue sur le Mac").slice(0, 2000);
     // A regeneration that failed is over: the next request to Claude retouches the last good version again.
     job.regen = undefined;
