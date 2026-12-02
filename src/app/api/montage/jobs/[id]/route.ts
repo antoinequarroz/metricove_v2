@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { cleanEffort, cleanModel } from "@/lib/audio-ai";
+import { addUsage, cleanUsage } from "@/lib/costs";
 import { isVideoJob, MAX_ASSET_COUNT, MAX_RULES, MAX_SENT_NOTES, REEL_TARGETS, REEL_VIDEO } from "@/lib/montage";
 import { findAsset } from "@/server/library";
 import { listProjects } from "@/server/db";
@@ -72,6 +73,8 @@ type Body = {
   brand?: unknown;
   plan?: unknown;
   asset?: { result?: unknown };
+  /** From the worker at the end of each run (worker 0.25.0): what it cost (METRI-70). */
+  usage?: unknown;
   /** kind "style": { rules } or, for a copy, { summary, notes, accent? }. */
   style?: { rules?: unknown; summary?: unknown; notes?: unknown; accent?: unknown; video?: unknown; frames?: unknown };
 };
@@ -84,6 +87,12 @@ export async function PATCH(req: Request, { params }: Ctx) {
   const b = (raw && typeof raw === "object" ? raw : {}) as Body;
   const job = getJob(id);
   if (!job) return NextResponse.json({ error: "Montage introuvable" }, { status: 404 });
+  // What a worker's run cost: counted whatever became of the job (done, failed, cancelled), never anything else.
+  if (b.usage !== undefined) {
+    job.usage = addUsage(job.usage, cleanUsage(b.usage), workerKind(req));
+    saveJob(job);
+    return NextResponse.json({ ok: true });
+  }
   const busy = job.action !== null;
   // The Claude model of the next requests (face cam montage, reel), changed from the page; saved with what follows.
   if (typeof b.model === "string") job.model = cleanModel(b.model) || undefined;

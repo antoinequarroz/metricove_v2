@@ -1,5 +1,6 @@
 "use client";
 
+import { CostTag } from "../cost-tag";
 import { Popover } from "@base-ui-components/react/popover";
 import { AlertTriangle, ChevronDown, Clapperboard, Lightbulb, Loader2, Newspaper, RotateCcw, Save, SlidersHorizontal, Volume2, VolumeX, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -1155,6 +1156,7 @@ function MyVideos({ jobs, current, onPick }: { jobs: MontageJob[]; current: stri
                   <span className="block truncate text-[12.5px] font-medium">{j.title.replace(/^Reel animé : /, "")}</span>
                   <span className="text-[11px] text-ink-3">
                     {isVideoJob(j) ? "Vidéo" : "Reel à scènes"} · {new Date(j.updatedAt).toLocaleDateString("fr-CH", { day: "numeric", month: "short" })}
+                    {j.usage && <CostTag usage={j.usage} className="before:content-['_·_']" />}
                   </span>
                 </span>
                 <JobStatus job={j} />

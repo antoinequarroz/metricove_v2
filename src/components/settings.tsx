@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { NetworkBadge } from "@/lib/networks";
 import { cn } from "@/lib/utils";
 import { AudioSection, ModelSection } from "./audio-settings";
+import { CostSection } from "./cost-settings";
 import { MailSection } from "./mail-settings";
 import { StyleProfiles } from "./style-profiles";
 import { Button } from "./ui";
@@ -84,6 +85,7 @@ export function SettingsPage() {
           </div>
           <MailSection delay={50} />
           <AudioSection delay={60} />
+          <CostSection delay={70} />
           <ModelSection delay={80} />
           {overview && <PexelsSection on={!!overview.pexels} fromEnv={!!overview.pexelsFromEnv} onChanged={load} />}
           {overview?.publisher.name === "treg" && <FacebookSection />}

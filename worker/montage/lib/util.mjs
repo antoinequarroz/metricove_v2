@@ -298,6 +298,19 @@ const jobScope = new AsyncLocalStorage();
 export const withJobSignal = (signal, fn) => (signal ? jobScope.run(signal, fn) : fn());
 export const jobSignal = () => jobScope.getStore();
 
+/**
+ * Ce que coûte la tâche en cours (METRI-70) : posé par jobs.mjs autour d'une tâche, rempli par chaque appel à Claude
+ * (coût équivalent API, jetons), à la voix off (caractères lus) et à la musique composée (secondes). Envoyé à
+ * Metricove à la fin de la tâche (champ `usage`), qui le convertit en francs.
+ */
+const usageScope = new AsyncLocalStorage();
+export const withUsage = (usage, fn) => usageScope.run(usage, fn);
+export function addUsage(part) {
+  const u = usageScope.getStore();
+  if (!u) return;
+  for (const [k, v] of Object.entries(part)) if (Number.isFinite(v) && v > 0) u[k] = (u[k] || 0) + v;
+}
+
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export const round = (x, n = 3) => Math.round(x * 10 ** n) / 10 ** n;

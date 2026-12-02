@@ -4,7 +4,7 @@ import { createWriteStream } from "node:fs";
 import { basename } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { log } from "./util.mjs";
+import { addUsage, log } from "./util.mjs";
 
 const CHUNK = 8 * 1024 * 1024; // le serveur refuse les corps de plus de 10 Mo
 /** Délais des requêtes (ms) : une requête simple, un morceau de 8 Mo envoyé. Une requête `raw` (flux) n'en a pas par défaut. */
@@ -69,6 +69,7 @@ export class Api {
       try { msg = JSON.parse(body).error || msg; } catch { /* texte brut */ }
       throw Object.assign(new Error(`Voix off : ${msg || r.status}`), { status: r.status });
     }
+    addUsage(provider === "google" ? { ttsGoogle: String(text || "").length } : { ttsEleven: String(text || "").length });
     const ext = r.headers.get("x-audio-ext") === "wav" || /wav/.test(r.headers.get("content-type") || "") ? "wav" : "mp3";
     return { bytes: Buffer.from(await r.arrayBuffer()), ext };
   }
@@ -77,6 +78,7 @@ export class Api {
   async composeMusic({ prompt, provider, seconds, name, tags }, { signal } = {}) {
     const r = await this.req("POST", "/api/audio/music", { json: { prompt, seconds, name, tags, ...(provider ? { provider } : {}) }, timeoutMs: 300_000, signal });
     if (!r?.item?.id) throw new Error("Metricove n'a pas renvoyé la musique.");
+    addUsage({ musicS: Number(r.item.duration) || Number(seconds) || 0 });
     return r.item;
   }
 
