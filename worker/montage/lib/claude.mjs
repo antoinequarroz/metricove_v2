@@ -1,7 +1,7 @@
 // Propositions de Claude Code (abonnement du Mac) : choix des phrases, ordre, mots coupés, 3 accroches, fin, zooms,
 // mots clés, emojis, musique ; textes de prompteur. Read reste permis : Claude lit les images des notes dessinées.
 import { AsyncLocalStorage } from "node:async_hooks";
-import { run, log, sleep, fmtDelay } from "./util.mjs";
+import { run, log, sleep, fmtDelay, jobSignal } from "./util.mjs";
 import { voiceRules } from "./voice.mjs";
 
 const wordRefs = (description) => ({
@@ -80,8 +80,9 @@ export async function ask(cfg, prompt, schema, cwd) {
   args.push(...modelArgs(cfg));
   let out;
   try {
-    out = await run(cfg.claude.bin, args, { input: prompt, cwd });
+    out = await run(cfg.claude.bin, args, { input: prompt, cwd, signal: jobSignal() });
   } catch (e) {
+    if (e?.cancelled || e?.code === "ABORT") throw e;
     throw badModel(cfg, e.message) || e;
   }
   const j = JSON.parse(out);
@@ -320,7 +321,7 @@ export const claudeMissing = (cfg, code = "ENOENT") =>
  * TIMEOUT, AUTH, LIMIT, BAD_OUTPUT (sortie illisible : l'appelant peut redemander une fois) ou CLAUDE.
  * Si le claude du Mac est trop ancien (claudeFlags().ok faux), passe par l'appel JSON d'origine (avec délai), sans flux.
  */
-export async function askStream(cfg, prompt, schema, cwd, { tools = "", timeoutMs = 360_000, signal, onDelta, effort = cfg.reel?.effort, what = "write", stats = {}, retry = true, retryMs = 20_000 } = {}) {
+export async function askStream(cfg, prompt, schema, cwd, { tools = "", timeoutMs = 360_000, signal = jobSignal(), onDelta, effort = cfg.reel?.effort, what = "write", stats = {}, retry = true, retryMs = 20_000 } = {}) {
   // Jamais sans délai : 0, NaN ou une valeur illisible (coquille de config.json) reprend 6 min.
   if (!(Number.isFinite(timeoutMs) && timeoutMs > 0)) timeoutMs = 360_000;
   if (typeof effort !== "string" || !/^[a-z]{1,12}$/.test(effort.trim())) effort = "";
@@ -392,7 +393,7 @@ function structured(result) {
  * sans --restricted est quand même pris : --tools (seuls les outils demandés, Read ou aucun), --strict-mcp-config
  * (aucun serveur MCP de l'utilisateur) et --no-session-persistence ; --disallowedTools reste en plus.
  */
-async function plainAsk(cfg, prompt, schema, cwd, { timeoutMs, signal, what, stats, t0, tools = "", f = {} }) {
+async function plainAsk(cfg, prompt, schema, cwd, { timeoutMs, signal = jobSignal(), what, stats, t0, tools = "", f = {} }) {
   const args = ["-p", "--output-format", "json", "--disallowedTools", "Bash", "Edit", "Write", "WebFetch", "WebSearch", "NotebookEdit", "--json-schema", JSON.stringify(schema)];
   if (f.tools) args.push("--tools", tools);
   if (f.strictMcp) args.push("--strict-mcp-config");

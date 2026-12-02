@@ -491,6 +491,7 @@ Paquet A (moteur, interfaces figées) :
 - `stage-runtime.js` (copié en `assets/stage.js`, `engine: 1`) : lit `window.__SCORE`, `window.__MOMENTS`, `window.__TEXTS`, pose `window.__timelines.main` après le chargement des polices. Erreurs d'un moment préfixées `moment <id>: ` (console.error) ; texte au plancher : `console.warn("texte trop long <beatId>")`.
 
 Paquet B (chaîne du worker) :
+- Annulation des autres tâches (METRI-12, tout sauf un reel) : pendant la tâche, `watchJob` (`lib/jobs.mjs`) relit le job toutes les 10 s. Job supprimé (404), sans action (`{ cancel: true }` depuis la page) ou réclamé à nouveau (`run.startedAt` différent) : le signal de la tâche se déclenche, le processus `claude` en cours est tué (`withJobSignal` / `jobSignal()` dans `lib/util.mjs`, lu par `ask`, `askStream` et `plainAsk` sans signal à eux), et plus aucune écriture ne part (`guardApi`) : ni résultat, ni `PATCH failed`.
 - `lib/util.mjs` : `run(cmd, args, { …, timeoutMs, signal, onLine })` (ajouts seulement) : lancement detached, à l'expiration ou à l'annulation `kill(-pid, "SIGTERM")` puis `SIGKILL` 3 s plus tard, erreur en français ; `onLine` reçoit stdout découpé sur `\r` et `\n`, sans codes ANSI.
 - `lib/claude.mjs` : `askStream(cfg, prompt, schema, cwd, { tools, timeoutMs, signal, onDelta, effort })` → `structured_output` ; `claudeFlags(cfg)` (`--restricted`, `--tools`, stream-json ; mis en cache). `ask()` ne change pas.
 - `lib/api.mjs` : `step(id, s, p, extra = {})`, `board(id, image, frames)` (avale le 404), `claim(version, tracks, brolls, speed)`.
