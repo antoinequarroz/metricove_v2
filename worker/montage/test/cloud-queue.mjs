@@ -49,6 +49,15 @@ assert.equal((await cloud()).body.job.id, id);
 patchRow(id, () => Date.now() - 100_000);
 assert.equal((await cloud()).status, 204);
 assert.equal((await mac()).body.job.id, id); ok("deux essais du cloud sans fin : le Mac reprend, même cloud présent"); drop(id);
+// 5b. Échec dans le cloud : le Mac reprend une fois, l'échec du Mac reste définitif.
+id = await ask();
+c = await cloud(); assert.equal(c.body.job.id, id);
+let f = await req("PATCH", `/api/montage/jobs/${id}`, { status: "failed", error: "Claude a refusé", run: c.body.job.run.startedAt }, true);
+assert.equal(f.status, 200); assert.equal(f.body.job.status, "queued"); assert.match(f.body.job.step, /Mac va le reprendre/);
+assert.equal((await cloud()).status, 204);
+let m = await mac(); assert.equal(m.body.job.id, id); ok("échec dans le cloud : le Mac reprend le reel");
+f = await req("PATCH", `/api/montage/jobs/${id}`, { status: "failed", error: "panne", run: m.body.job.run.startedAt });
+assert.equal(f.body.job.status, "failed"); assert.equal((await mac()).status, 204); ok("échec sur le Mac : définitif"); drop(id);
 // 6. Cloud disparu.
 id = await ask(); seen("worker-cloud", 40_000);
 assert.equal((await mac()).body.job.id, id); drop(id); ok("cloud plus vu depuis 30 s : le Mac prend");

@@ -1,9 +1,11 @@
 import "server-only";
-import { postProblems } from "@/lib/formats";
+import fs from "node:fs";
+import path from "node:path";
+import { postChecks } from "@/lib/checks";
 import type { MontageJob } from "@/lib/montage";
 import { NETWORK_ORDER } from "@/lib/networks";
 import type { Network, Post, PostReview } from "@/lib/types";
-import { getMedia, getPost, listAccounts, listProjects, savePost } from "./db";
+import { DATA_DIR, getMedia, getMediaRow, getPost, listAccounts, listProjects, savePost } from "./db";
 import { saveJob } from "./montage";
 import { voiceOf } from "./profiles";
 import { tick } from "./scheduler";
@@ -13,14 +15,27 @@ export const MAX_REVIEW_NOTE = 1000;
 
 const emptyReview = (): PostReview => ({ notes: [], versions: [] });
 
-/** Why the networks would refuse the post as it is, or undefined. The same rules as the editor. */
+/**
+ * Why the networks would refuse the post as it is, or undefined: the red checks of « À valider » (METRI-60), plus a
+ * file that is gone or empty on the disk, which only the server sees.
+ */
 function problemOf(post: Post) {
-  const items = (post.mediaIds ?? (post.mediaId ? [post.mediaId] : [])).map((id) => getMedia(id));
-  if (items.some((m) => !m)) return "Une photo ou une vidéo du post n'est plus dans la bibliothèque.";
+  const ids = post.mediaIds ?? (post.mediaId ? [post.mediaId] : []);
+  const items = ids.map((id) => getMedia(id));
   const accounts = listAccounts().filter((a) => post.accountIds.includes(a.id));
-  if (!accounts.length) return "Le post n'a plus de compte.";
   const networks = [...new Set(accounts.map((a) => a.network))] as Network[];
-  return postProblems({ format: post.format, items: items as NonNullable<(typeof items)[number]>[], networks })[0];
+  const red = postChecks({ format: post.format, items, networks, caption: post.caption, youtube: post.youtube }).find((c) => c.level === "red");
+  if (red) return red.text;
+  for (const id of ids) {
+    const row = getMediaRow(id);
+    const file = row?.file ? path.join(DATA_DIR, "media", path.basename(row.file)) : undefined;
+    let size = 0;
+    try {
+      size = file ? fs.statSync(file).size : 0;
+    } catch {}
+    if (file && !size) return "Le fichier d'une photo ou d'une vidéo du post est vide ou introuvable sur le serveur : remplace-la.";
+  }
+  return undefined;
 }
 
 /**

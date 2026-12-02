@@ -5,6 +5,7 @@ import { AlertTriangle, Check, ChevronDown, Clock, ListChecks, Loader2, MessageS
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { checkColor, postChecks, type Check as PostCheck, type CheckColor } from "@/lib/checks";
 import { NETWORKS } from "@/lib/networks";
 import { useProjectAccounts, useStore } from "@/lib/store";
 import type { Account, Media, Post } from "@/lib/types";
@@ -37,6 +38,27 @@ async function decide(id: string, body: Record<string, unknown>): Promise<Post> 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error ?? `Erreur ${res.status}`);
   return data as Post;
+}
+
+/** The check before publishing (METRI-60), with the same rules as the server. */
+function checksOf(p: Post, media: Media[], accounts: Account[]): PostCheck[] {
+  const ids = p.mediaIds ?? (p.mediaId ? [p.mediaId] : []);
+  const networks = [...new Set(accounts.filter((a) => p.accountIds.includes(a.id)).map((a) => a.network))];
+  return postChecks({ format: p.format, items: ids.map((id) => media.find((m) => m.id === id)), networks, caption: p.caption, youtube: p.youtube });
+}
+
+const CHECK_LABEL: Record<CheckColor, string> = { green: "Prêt à partir", orange: "À vérifier", red: "Bloqué" };
+
+/** Green, orange or red dot: what the check thinks of the post. */
+function CheckDot({ color, className }: { color: CheckColor; className?: string }) {
+  return (
+    <span
+      role="img"
+      aria-label={CHECK_LABEL[color]}
+      title={CHECK_LABEL[color]}
+      className={cn("size-2 shrink-0 rounded-full", color === "red" ? "bg-danger" : color === "orange" ? "bg-warn" : "bg-ok", className)}
+    />
+  );
 }
 
 /** Where to make the post again in another format: the Studio, with the post's text as the idea. */
@@ -210,8 +232,10 @@ export function ReviewQueue() {
 }
 
 function QueueRow({ post, media, active, checked, onOpen, onCheck }: { post: Post; media: Media[]; active: boolean; checked: boolean; onOpen: () => void; onCheck: () => void }) {
-  const accounts = useStore((s) => s.accounts).filter((a) => post.accountIds.includes(a.id));
+  const all = useStore((s) => s.accounts);
+  const accounts = all.filter((a) => post.accountIds.includes(a.id));
   const m = media.find((x) => x.id === post.mediaId);
+  const color = checkColor(checksOf(post, media, all));
   const late = isLate(post);
   const pending = pendingNote(post);
   const failed = lastNote(post)?.state === "failed";
@@ -233,6 +257,7 @@ function QueueRow({ post, media, active, checked, onOpen, onCheck }: { post: Pos
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] leading-snug font-medium">{post.caption.split("\n")[0] || "Sans texte"}</span>
             <span className="mt-1 flex items-center gap-1.5 text-[11.5px] text-ink-3">
+              <CheckDot color={color} />
               <AvatarStack accounts={accounts} size={16} />
               <span className={cn("tabular truncate", late && "text-danger")}>
                 {late ? "En retard · " : ""}
@@ -263,7 +288,11 @@ function ReviewDetail({
   commentRef: React.RefObject<HTMLTextAreaElement | null>;
   onDeleted: () => void;
 }) {
-  const accounts = useStore((s) => s.accounts).filter((a) => post.accountIds.includes(a.id));
+  const allAccounts = useStore((s) => s.accounts);
+  const accounts = allAccounts.filter((a) => post.accountIds.includes(a.id));
+  const checks = checksOf(post, media, allAccounts);
+  const color = checkColor(checks);
+  const blocked = color === "red";
   const openComposer = useStore((s) => s.openComposer);
   const deletePost = useStore((s) => s.deletePost);
   const load = useStore((s) => s.load);
@@ -313,6 +342,27 @@ function ReviewDetail({
               {late ? "Date proposée passée : " : "Proposé pour "}
               {fmt(post.scheduledAt, "EEEE d MMMM, HH:mm")}
             </span>
+          </div>
+
+          <div
+            className={cn(
+              "mt-4 max-w-[68ch] rounded-lg border px-3 py-2.5 text-[13px]",
+              color === "red" ? "border-danger/30 bg-danger/[0.06]" : color === "orange" ? "border-warn/30 bg-warn/[0.07]" : "border-line bg-surface-2/50",
+            )}
+          >
+            <p className="flex items-center gap-2 font-medium">
+              <CheckDot color={color} />
+              {color === "green" ? "Contrôle avant publication : rien à signaler" : color === "red" ? "Bloqué : à corriger avant de valider" : "À vérifier avant de valider"}
+            </p>
+            {checks.length > 0 && (
+              <ul className="mt-1.5 flex flex-col gap-1 pl-4">
+                {checks.map((c) => (
+                  <li key={c.text} className={cn("list-disc", c.level === "red" ? "text-danger" : "text-ink-2")}>
+                    {c.text}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <p className="mt-4 max-w-[68ch] text-[14px] leading-relaxed whitespace-pre-wrap break-words">{post.caption || <span className="text-ink-3 italic">Pas de texte</span>}</p>
@@ -392,9 +442,9 @@ function ReviewDetail({
             )}
             <Button
               variant="primary"
-              disabled={busy || !!pending || (late && !atValid)}
+              disabled={busy || !!pending || blocked || (late && !atValid)}
               onClick={() => onApprove(post, late ? at : undefined)}
-              title={pending ? "Attends la nouvelle version de Claude" : undefined}
+              title={pending ? "Attends la nouvelle version de Claude" : blocked ? "Corrige d'abord ce qui est en rouge" : undefined}
             >
               <Check className="size-4" strokeWidth={2.4} />
               Valider
