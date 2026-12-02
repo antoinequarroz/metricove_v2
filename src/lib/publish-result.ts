@@ -37,3 +37,6 @@ export function summary(post: Post, accounts: Account[]) {
 
 /** True when a "published" post still waits for Antoine in the TikTok app. */
 export const waitsInTikTok = (post: Post) => post.status !== "failed" && Object.values(post.results ?? {}).some((r) => r.externalId?.startsWith("inbox:"));
+
+/** What the calendar's « À traiter » filter keeps: a post waiting for a decision, a failure, or a TikTok post to finish in the app. */
+export const needsAction = (post: Post) => post.status === "review" || post.status === "failed" || waitsInTikTok(post);

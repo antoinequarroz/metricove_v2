@@ -17,15 +17,15 @@ import {
   startOfWeek,
 } from "date-fns";
 import { Popover } from "@base-ui-components/react/popover";
-import { ChevronLeft, ChevronRight, Plus, Sparkles, Bot, Images, CalendarRange } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Sparkles, Bot, Images, CalendarRange, CircleAlert, Info } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { NETWORK_ORDER, NETWORKS, NetworkBadge } from "@/lib/networks";
-import { useStore, useVisiblePosts, type CalendarView } from "@/lib/store";
+import { useScopedPosts, useStore, useVisiblePosts, type CalendarView } from "@/lib/store";
 import type { Post } from "@/lib/types";
 import { cn, fmt } from "@/lib/utils";
-import { waitsInTikTok } from "@/lib/publish-result";
-import { AvatarStack, Button, MediaThumb, STATUS_META, StatusPill } from "./ui";
+import { needsAction, waitsInTikTok } from "@/lib/publish-result";
+import { AvatarStack, Button, MediaThumb, STATUS_META, StatusIcon, StatusPill, TIKTOK_INBOX_LOOK } from "./ui";
 
 const WEEK = { weekStartsOn: 1 as const };
 
@@ -50,7 +50,11 @@ function CalendarHeader() {
   const setCursor = useStore((s) => s.setCursor);
   const filter = useStore((s) => s.networkFilter);
   const setFilter = useStore((s) => s.setNetworkFilter);
-  const posts = useVisiblePosts();
+  const actionOnly = useStore((s) => s.actionOnly);
+  const setActionOnly = useStore((s) => s.setActionOnly);
+  // The counts stay true when « À traiter » hides the rest.
+  const posts = useScopedPosts();
+  const toHandle = posts.filter(needsAction).length;
 
   const step = (dir: 1 | -1) => setCursor(view === "week" ? addWeeks(cursor, dir) : addMonths(cursor, dir));
 
@@ -115,7 +119,21 @@ function CalendarHeader() {
         </div>
       </div>
 
-      <div className="mt-3.5 flex flex-wrap items-center gap-x-6 gap-y-3">
+      <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-3">
+        <button
+          onClick={() => setActionOnly(!actionOnly)}
+          aria-pressed={actionOnly}
+          title="Seulement ce qui demande une action : à valider, en échec, à finaliser dans TikTok"
+          className={cn(
+            "press inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12.5px] font-medium",
+            actionOnly ? "border-danger bg-danger text-white" : "border-line-strong bg-surface text-ink-2 hover:text-ink",
+          )}
+        >
+          <CircleAlert className="size-3.5" />
+          À traiter
+          <span className={cn("tabular rounded-full px-1.5 text-[11px] leading-[18px]", actionOnly ? "bg-white/20" : toHandle > 0 ? "bg-danger/10 text-danger" : "bg-ink/5 text-ink-3")}>{toHandle}</span>
+        </button>
+        <span className="h-4 w-px bg-line-strong max-md:hidden" />
         <div className="flex flex-wrap items-center gap-1">
           <FilterChip active={filter === "all"} onClick={() => setFilter("all")}>
             Tous les réseaux
@@ -127,8 +145,49 @@ function CalendarHeader() {
             </FilterChip>
           ))}
         </div>
+        <StatusLegend />
       </div>
     </header>
+  );
+}
+
+const LEGEND = [STATUS_META.review, STATUS_META.scheduled, STATUS_META.published, STATUS_META.failed, TIKTOK_INBOX_LOOK, STATUS_META.draft];
+
+function LegendItems({ className }: { className?: string }) {
+  return (
+    <ul aria-label="Légende des statuts" className={cn("text-[11.5px] text-ink-3", className)}>
+      {LEGEND.map((m) => {
+        const Icon = m.icon;
+        return (
+          <li key={m.label} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <Icon aria-hidden className={cn("size-3", m.text)} strokeWidth={2.25} />
+            {m.label === TIKTOK_INBOX_LOOK.label ? "À finir dans TikTok" : m.label}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** What each colour and icon on the posts means: inline on wide screens, behind a button otherwise. */
+function StatusLegend() {
+  return (
+    <div className="ml-auto">
+      <LegendItems className="flex items-center gap-x-3 max-2xl:hidden" />
+      <Popover.Root>
+        <Popover.Trigger className="press inline-flex h-7 items-center gap-1.5 rounded-full px-2 text-[12px] text-ink-3 hover:bg-ink/5 hover:text-ink 2xl:hidden">
+          <Info className="size-3.5" />
+          Légende
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={12} className="z-[60]">
+            <Popover.Popup className="popover-popup rounded-xl border border-line-strong bg-surface p-3 shadow-[0_20px_50px_-15px_rgba(0,0,0,0.35)] outline-none">
+              <LegendItems className="grid gap-2 text-[12.5px] text-ink-2" />
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+    </div>
   );
 }
 
@@ -452,12 +511,15 @@ function PostChip({ post }: { post: Post }) {
         isDragging ? "z-50 cursor-grabbing shadow-card ring-1 ring-accent/40" : "transition-[border-color,box-shadow] duration-150",
         post.status === "draft" && "border-dashed bg-surface/60",
         post.status === "review" && "border-dashed border-review/40 bg-review-soft",
+        post.status === "failed" && "border-danger/40 bg-danger/[0.06]",
       )}
+      title={STATUS_META[post.status].label}
     >
       <span className={cn("absolute inset-y-1 left-0.5 w-[3px] rounded-full", STATUS_META[post.status].dot)} />
       {m && <MediaThumb media={m} showMeta={false} className="size-5 shrink-0 rounded-[4px] max-md:hidden" />}
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1">
+          <StatusIcon status={post.status} inbox={waitsInTikTok(post)} className="size-2.5" />
           <span className="tabular font-mono text-[10.5px] text-ink-3">{fmt(post.scheduledAt, "HH:mm")}</span>
           <span className="flex gap-0.5">
             {networks.map((n) => (
@@ -548,12 +610,15 @@ function WeekView() {
                       "press absolute inset-x-1 z-[6] flex gap-1.5 overflow-hidden rounded-lg border border-line-strong bg-surface p-1.5 text-left shadow-card hover:border-ink/25",
                       p.status === "draft" && "border-dashed",
                       p.status === "review" && "border-dashed border-review/40 bg-review-soft",
+                      p.status === "failed" && "border-danger/40 bg-danger/[0.06]",
                     )}
+                    title={STATUS_META[p.status].label}
                     style={{ top: top + 2, height: HOUR_PX * 1.25 }}
                   >
                     <span className={cn("w-[3px] shrink-0 rounded-full", STATUS_META[p.status].dot)} />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
+                        <StatusIcon status={p.status} inbox={waitsInTikTok(p)} className="size-2.5" />
                         <span className="tabular font-mono text-[10.5px] text-ink-3">{fmt(t, "HH:mm")}</span>
                         <span className="flex gap-0.5">
                           {[...new Set(accs.map((a) => a.network))].map((n) => (
@@ -585,7 +650,9 @@ function ListView() {
   const media = useStore((s) => s.media);
   const openComposer = useStore((s) => s.openComposer);
   const from = startOfDay(addDays(new Date(), -3));
-  const upcoming = [...posts].filter((p) => new Date(p.scheduledAt) >= from).sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
+  const actionOnly = useStore((s) => s.actionOnly);
+  // Past posts drop out of the list, except those still waiting for Antoine (a failure stays until it is handled).
+  const upcoming = [...posts].filter((p) => new Date(p.scheduledAt) >= from || needsAction(p)).sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
 
   const groups = new Map<string, Post[]>();
   for (const p of upcoming) {
@@ -596,6 +663,9 @@ function ListView() {
   return (
     <div className="scroll-thin h-full overflow-y-auto px-6 py-4 max-md:px-4">
       <div className="mx-auto flex max-w-4xl flex-col gap-6">
+        {groups.size === 0 && (
+          <p className="py-16 text-center text-[13px] text-ink-3">{actionOnly ? "Rien à traiter : aucun post à valider ni en échec." : "Aucun post à venir."}</p>
+        )}
         {[...groups.entries()].map(([day, list], gi) => (
           <section key={day} className="rise" style={{ animationDelay: `${Math.min(gi, 8) * 40}ms` }}>
             <h2 className="mb-2 flex items-baseline gap-2 text-[13px]">

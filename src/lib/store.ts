@@ -5,6 +5,7 @@ import { persist } from "zustand/middleware";
 import type { Account, AppState, Media, Network, Post, PostFormat, Project } from "./types";
 import { isImageFile, prepareImage } from "./image";
 import { uploadInChunks } from "./upload";
+import { needsAction } from "./publish-result";
 
 export type CalendarView = "month" | "week" | "list";
 
@@ -35,6 +36,8 @@ type State = {
   cursor: string;
   hiddenAccounts: string[];
   networkFilter: Network | "all";
+  /** Calendar shows only the posts that need Antoine (« À traiter »). */
+  actionOnly: boolean;
   composer: ComposerState;
   commandOpen: boolean;
   /** Id of the video open in the player. */
@@ -45,6 +48,7 @@ type State = {
   setCursor: (d: Date) => void;
   toggleAccount: (id: string) => void;
   setNetworkFilter: (n: Network | "all") => void;
+  setActionOnly: (on: boolean) => void;
   openComposer: (c?: Omit<ComposerState, "open">) => void;
   closeComposer: () => void;
   playMedia: (id?: string) => void;
@@ -91,6 +95,7 @@ export const useStore = create<State>()(
       cursor: new Date().toISOString(),
       hiddenAccounts: [],
       networkFilter: "all",
+      actionOnly: false,
       composer: { open: false },
       commandOpen: false,
 
@@ -107,6 +112,7 @@ export const useStore = create<State>()(
           hiddenAccounts: s.hiddenAccounts.includes(id) ? s.hiddenAccounts.filter((a) => a !== id) : [...s.hiddenAccounts, id],
         })),
       setNetworkFilter: (networkFilter) => set({ networkFilter }),
+      setActionOnly: (actionOnly) => set({ actionOnly }),
       openComposer: (c = {}) => set({ composer: { open: true, ...c }, commandOpen: false }),
       closeComposer: () => set((s) => ({ composer: { ...s.composer, open: false } })),
       playMedia: (playing) => set({ playing }),
@@ -198,7 +204,7 @@ export const useStore = create<State>()(
       version: 2,
       skipHydration: true,
       // Only view preferences live in the browser. Data comes from the server.
-      partialize: (s) => ({ view: s.view, hiddenAccounts: s.hiddenAccounts, activeProject: s.activeProject }),
+      partialize: (s) => ({ view: s.view, hiddenAccounts: s.hiddenAccounts, activeProject: s.activeProject, actionOnly: s.actionOnly }),
     },
   ),
 );
@@ -213,7 +219,8 @@ export function useProjectAccounts() {
 }
 
 /** Posts after the project and sidebar filters are applied. */
-export function useVisiblePosts() {
+/** The posts of the active project and visible accounts, whatever their status. */
+export function useScopedPosts() {
   const posts = useStore((s) => s.posts);
   const accounts = useStore((s) => s.accounts);
   const hidden = useStore((s) => s.hiddenAccounts);
@@ -225,4 +232,11 @@ export function useVisiblePosts() {
     if (filter === "all") return true;
     return accs.some((id) => accounts.find((a) => a.id === id)?.network === filter);
   });
+}
+
+/** What the calendar draws: the scoped posts, cut down to those needing action when « À traiter » is on. */
+export function useVisiblePosts() {
+  const posts = useScopedPosts();
+  const actionOnly = useStore((s) => s.actionOnly);
+  return actionOnly ? posts.filter(needsAction) : posts;
 }
