@@ -1,7 +1,7 @@
 import "server-only";
 import { NETWORK_ORDER, NETWORKS } from "@/lib/networks";
 import type { Network, Post, PostStat } from "@/lib/types";
-import { getMedia, getSetting, listAccounts, listFollowerHistory, listPostStats, listPosts, setSetting } from "./db";
+import { getMedia, getSetting, listAccounts, listFollowerHistory, listPostStats, listPosts, listProjects, setSetting } from "./db";
 import { appUrl, mailLayout, mailReady, mailSettings, sendMail } from "./mailer";
 
 const ZONE = "Europe/Zurich";
@@ -38,6 +38,8 @@ export type WeeklyReport = {
   sent: number;
   /** No statistics could be read at all. */
   noStats: boolean;
+  /** The project the report is limited to. */
+  project?: { id: string; name: string };
 };
 
 const dayOf = (d: Date | string) =>
@@ -105,14 +107,16 @@ function pick(groups: Map<string, number[]>, min: number): ReportPick | undefine
  * The report of one week, Monday to Sunday (Zurich). `weeksBack` 1 is the week that just ended, 0 the current one.
  * Views and interactions are those of the posts published that week, as the networks report them now.
  */
-export function buildWeeklyReport(now = new Date(), weeksBack = 1): WeeklyReport {
+export function buildWeeklyReport(now = new Date(), weeksBack = 1, projectId?: string): WeeklyReport {
   const start = addDays(mondayOf(dayOf(now)), -7 * weeksBack);
   const end = addDays(start, 6);
-  const accounts = listAccounts();
+  // One project (Projets → a project): only its accounts and the posts sent to them.
+  const project = projectId ? listProjects().find((p) => p.id === projectId) : undefined;
+  const accounts = listAccounts().filter((a) => !project || project.accountIds.includes(a.id));
   const ids = new Set(accounts.map((a) => a.id));
   const networkOf = new Map(accounts.map((a) => [a.id, a.network]));
   const stats = listPostStats().filter((p) => ids.has(p.accountId) && p.publishedAt);
-  const posts = listPosts();
+  const posts = listPosts().filter((p) => !project || p.accountIds.some((id) => ids.has(id)));
   const byExternal = new Map<string, Post>();
   for (const p of posts) for (const [acc, r] of Object.entries(p.results ?? {})) if (r.externalId) byExternal.set(`${acc}:${r.externalId}`, p);
 
@@ -216,6 +220,7 @@ export function buildWeeklyReport(now = new Date(), weeksBack = 1): WeeklyReport
     toReview,
     sent,
     noStats: !listPostStats().length,
+    project: project && { id: project.id, name: project.name },
   };
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { Popover } from "@base-ui-components/react/popover";
-import { Check, ChevronsUpDown, FolderPlus, Layers, Pencil, Settings2, Trash2, X } from "lucide-react";
+import { Check, ChevronsUpDown, Layers, Settings2, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -9,7 +9,7 @@ import { NETWORK_ORDER } from "@/lib/networks";
 import { useStore } from "@/lib/store";
 import type { Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Avatar, AvatarStack, Button } from "./ui";
+import { Avatar, Button } from "./ui";
 
 /** Square tile with the project's initials, in its own color. */
 export function ProjectMark({ project, size = 28 }: { project?: Project; size?: number }) {
@@ -83,7 +83,7 @@ export function ProjectSwitcher() {
             ))}
             <div className="my-1 h-px bg-line" />
             <Link
-              href="/accounts#projets"
+              href="/projets"
               onClick={() => setOpen(false)}
               className="flex h-8 items-center gap-2 rounded-lg px-2 text-[13px] text-ink-2 hover:bg-ink/[0.04] hover:text-ink"
             >
@@ -106,87 +106,8 @@ function Row({ on, onClick, children }: { on: boolean; onClick: () => void; chil
   );
 }
 
-/** Accounts page section: create, rename and fill projects. */
-export function ProjectsSection() {
-  const projects = useStore((s) => s.projects);
-  const accounts = useStore((s) => s.accounts);
-  const deleteProject = useStore((s) => s.deleteProject);
-  const [editing, setEditing] = useState<string | "new" | null>(null);
-
-  const remove = async (p: Project) => {
-    if (!confirm(`Supprimer le projet « ${p.name} » ? Les comptes et les posts restent.`)) return;
-    try {
-      await deleteProject(p.id);
-      toast.success("Projet supprimé");
-    } catch (e) {
-      toast.error("Suppression impossible", { description: (e as Error).message });
-    }
-  };
-
-  return (
-    <section id="projets" className="rise scroll-mt-4">
-      <div className="mb-2 flex items-center gap-2">
-        <h2 className="text-[13px] font-semibold">Projets</h2>
-        <span className="text-[13px] text-ink-3">{projects.length}</span>
-        {editing !== "new" && (
-          <Button size="sm" className="ml-auto" onClick={() => setEditing("new")}>
-            <FolderPlus className="size-3.5" />
-            Nouveau projet
-          </Button>
-        )}
-      </div>
-      <p className="mb-3 text-[12.5px] text-ink-3">
-        Regroupe tes comptes par projet, par exemple X, LinkedIn et Instagram pour l&apos;un, TikTok et Instagram pour l&apos;autre. Un compte peut être dans plusieurs projets.
-      </p>
-      <div className="flex flex-col gap-2">
-        {editing === "new" && <ProjectEditor onDone={() => setEditing(null)} />}
-        {projects.length === 0 && editing !== "new" && (
-          <button
-            onClick={() => setEditing("new")}
-            className="flex items-center gap-2 rounded-xl border border-dashed border-line-strong px-4 py-4 text-[13px] text-ink-3 hover:border-accent/50 hover:text-ink"
-          >
-            <FolderPlus className="size-4" /> Créer ton premier projet
-          </button>
-        )}
-        {projects.map((p) =>
-          editing === p.id ? (
-            <ProjectEditor key={p.id} project={p} onDone={() => setEditing(null)} />
-          ) : (
-            <div key={p.id} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-card">
-              <ProjectMark project={p} size={34} />
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-[13.5px] font-medium">{p.name}</div>
-                <div className="truncate text-[12px] text-ink-3">
-                  {accounts
-                    .filter((a) => p.accountIds.includes(a.id))
-                    .map((a) => `@${a.handle}`)
-                    .join(" · ") || "Aucun compte"}
-                </div>
-              </div>
-              <AvatarStack accounts={accounts.filter((a) => p.accountIds.includes(a.id))} size={24} />
-              <button
-                onClick={() => setEditing(p.id)}
-                aria-label={`Modifier ${p.name}`}
-                className="press grid size-8 place-items-center rounded-md text-ink-3 hover:bg-surface-2 hover:text-ink"
-              >
-                <Pencil className="size-3.5" />
-              </button>
-              <button
-                onClick={() => remove(p)}
-                aria-label={`Supprimer ${p.name}`}
-                className="press grid size-8 place-items-center rounded-md text-ink-3 hover:bg-surface-2 hover:text-danger"
-              >
-                <Trash2 className="size-3.5" />
-              </button>
-            </div>
-          ),
-        )}
-      </div>
-    </section>
-  );
-}
-
-function ProjectEditor({ project, onDone }: { project?: Project; onDone: () => void }) {
+/** Create or change a project: its name and its accounts. */
+export function ProjectEditor({ project, onDone }: { project?: Project; onDone: (saved?: Project) => void }) {
   const accounts = useStore((s) => s.accounts);
   const createProject = useStore((s) => s.createProject);
   const updateProject = useStore((s) => s.updateProject);
@@ -201,10 +122,9 @@ function ProjectEditor({ project, onDone }: { project?: Project; onDone: () => v
     e.preventDefault();
     setBusy(true);
     try {
-      if (project) await updateProject(project.id, { name, accountIds: ids });
-      else await createProject({ name, accountIds: ids });
+      const saved = project ? await updateProject(project.id, { name, accountIds: ids }) : await createProject({ name, accountIds: ids });
       toast.success(project ? "Projet enregistré" : "Projet créé", { description: name });
-      onDone();
+      onDone(saved);
     } catch (err) {
       toast.error("Enregistrement impossible", { description: (err as Error).message });
     } finally {
@@ -216,7 +136,7 @@ function ProjectEditor({ project, onDone }: { project?: Project; onDone: () => v
     <form onSubmit={submit} className="rise rounded-xl border border-accent/40 bg-surface p-4 shadow-card">
       <div className="mb-3 flex items-center gap-2">
         <h3 className="text-[13.5px] font-semibold">{project ? "Modifier le projet" : "Nouveau projet"}</h3>
-        <button type="button" onClick={onDone} aria-label="Fermer" className="press ml-auto grid size-7 place-items-center rounded-md text-ink-3 hover:bg-surface-2">
+        <button type="button" onClick={() => onDone()} aria-label="Fermer" className="press ml-auto grid size-7 place-items-center rounded-md text-ink-3 hover:bg-surface-2">
           <X className="size-4" />
         </button>
       </div>
@@ -251,7 +171,7 @@ function ProjectEditor({ project, onDone }: { project?: Project; onDone: () => v
         })}
       </div>
       <div className="mt-4 flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={onDone}>
+        <Button type="button" variant="ghost" onClick={() => onDone()}>
           Annuler
         </Button>
         <Button type="submit" variant="primary" disabled={busy || !name.trim()}>

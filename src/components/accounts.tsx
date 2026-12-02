@@ -1,16 +1,17 @@
 "use client";
 
 import { ExternalLink, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { NETWORK_ORDER, NETWORKS, NetworkBadge } from "@/lib/networks";
 import type { Account, Network } from "@/lib/types";
 import { useStore } from "@/lib/store";
 import { compact } from "@/lib/utils";
-import { ProjectsSection } from "./projects";
 import { Avatar, Button } from "./ui";
 
-export function AccountsPage() {
+/** Réglages → Comptes et connexions: what is connected, at a glance, and how to connect more. */
+export function AccountsSection({ delay = 0 }: { delay?: number }) {
   const accounts = useStore((s) => s.accounts);
   const posts = useStore((s) => s.posts);
   const publisher = useStore((s) => s.publisher);
@@ -53,27 +54,30 @@ export function AccountsPage() {
   };
 
   return (
-    <>
-      <header className="flex flex-wrap items-end gap-4 border-b border-line px-6 py-5 max-md:px-4">
-        <div>
-          <h1 className="font-display text-[30px] leading-none">Comptes</h1>
-          <p className="mt-1.5 text-[13px] text-ink-3">Réseaux sociaux</p>
-        </div>
+    <section id="comptes" className="rise scroll-mt-4" style={{ animationDelay: `${delay}ms` }}>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-[15px] font-semibold">Réseaux sociaux</h2>
         <div className="ml-auto flex items-center gap-2">
           {isPostiz && (
-            <Button onClick={sync} disabled={syncing || !publisher.ready}>
-              <RefreshCw className={syncing ? "size-4 animate-spin" : "size-4"} />
+            <Button size="sm" onClick={sync} disabled={syncing || !publisher.ready}>
+              <RefreshCw className={syncing ? "size-3.5 animate-spin" : "size-3.5"} />
               Synchroniser
             </Button>
           )}
-          <Button variant="primary" onClick={() => add()}>
-            <Plus className="size-4" />
+          <Button size="sm" variant="primary" onClick={() => add()}>
+            <Plus className="size-3.5" />
             {isPostiz && publisher.ready ? "Connecter un compte" : "Ajouter un compte"}
           </Button>
         </div>
-      </header>
-      <div className="scroll-thin flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
-        <div className="mx-auto flex max-w-4xl flex-col gap-6">
+      </div>
+      <p className="mt-1.5 text-[13px] text-ink-3">
+        Tes réseaux sociaux et leur état. Pour les regrouper par marque ou par client, va dans{" "}
+        <Link href="/projets" className="font-medium text-accent">
+          Projets
+        </Link>
+        .
+      </p>
+        <div className="mt-3 flex flex-col gap-4">
           <div className="flex items-center gap-3 rounded-xl border border-line bg-surface-2/60 px-4 py-3 text-[13px]">
             <span className={`size-2 shrink-0 rounded-full ${publisher.ready && isPostiz ? "bg-ok" : "bg-warn"}`} />
             <div className="min-w-0 flex-1">
@@ -93,16 +97,15 @@ export function AccountsPage() {
             )}
           </div>
           {adding && <AddAccountForm network={adding} onDone={() => setAdding(null)} />}
-          {accounts.length > 0 && <ProjectsSection />}
-          {NETWORK_ORDER.map((n, gi) => {
+          {NETWORK_ORDER.map((n) => {
             const list = accounts.filter((a) => a.network === n);
             return (
-              <section key={n} className="rise" style={{ animationDelay: `${gi * 50}ms` }}>
-                <h2 className="mb-2 flex items-center gap-2 text-[13px] font-semibold">
+              <div key={n}>
+                <h3 className="mb-2 flex items-center gap-2 text-[13px] font-semibold">
                   <NetworkBadge network={n} />
                   {NETWORKS[n].label}
                   <span className="font-normal text-ink-3">{list.length}</span>
-                </h2>
+                </h3>
                 <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
                   {list.length === 0 && (
                     <button onClick={() => add(n)} className="flex w-full items-center gap-2 px-4 py-4 text-[13px] text-ink-3 hover:bg-surface-2">
@@ -157,12 +160,11 @@ export function AccountsPage() {
                     );
                   })}
                 </div>
-              </section>
+              </div>
             );
           })}
         </div>
-      </div>
-    </>
+    </section>
   );
 }
 
