@@ -720,6 +720,8 @@ export type MontageJob = {
   caption?: CaptionRequest;
   /** kind "post": a whole post written by Claude from an idea (slide texts and the description). */
   post?: PostRequest;
+  /** « Refaire en… » of a post waiting for validation (post or video reel job): the result becomes the post's new version. */
+  forPost?: string;
   motion?: MotionRequest;
   /** kind "brand": a strategy or a charte that Claude reads for a project (worker 0.14.0). */
   brand?: BrandRequest;

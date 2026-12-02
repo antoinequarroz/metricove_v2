@@ -198,7 +198,8 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
   const pending = data?.jobs.find((j) => j.id === jobId);
   const workerOld = !!data?.worker.version && !atLeast(data.worker.version, POST_WORKER);
   // The two editors share the Mac's list: each one only sees the posts asked from it.
-  const mine = (j: MontageJob) => j.kind === "post" && !!j.post?.reel === motion;
+  // A « Refaire en… » of « À valider » is not theirs either: that page takes it.
+  const mine = (j: MontageJob) => j.kind === "post" && !!j.post?.reel === motion && !j.forPost;
   // Posts Claude finished while the page was closed.
   const ready = (data?.jobs ?? []).filter((j) => mine(j) && j.status === "done" && j.post?.result && j.id !== jobId && !taken.includes(j.id)).slice(0, 4);
 

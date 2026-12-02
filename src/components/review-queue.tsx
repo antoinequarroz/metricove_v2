@@ -1,15 +1,19 @@
 "use client";
 
 import { Menu } from "@base-ui-components/react/menu";
-import { AlertTriangle, Check, ChevronDown, Clock, ListChecks, Loader2, MessageSquare, Pencil, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, BookmarkPlus, Check, ChevronDown, Clock, History, ListChecks, Loader2, MessageSquare, Pencil, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { checkColor, postChecks, type Check as PostCheck, type CheckColor } from "@/lib/checks";
+import type { MontageJob } from "@/lib/montage";
 import { NETWORKS } from "@/lib/networks";
+import { lookOf } from "@/lib/profiles";
 import { useProjectAccounts, useStore } from "@/lib/store";
-import type { Account, Media, Post } from "@/lib/types";
+import type { Account, Media, Post, PostVersion, Project, RemakeKind } from "@/lib/types";
+import { useProfiles } from "@/lib/use-profiles";
 import { cn, fmt } from "@/lib/utils";
+import { appFonts, type Deck, emptyDeck, loadFonts, newSlide, renderSlide } from "@/lib/visuals";
 import { PostPreview } from "./previews";
 import { Avatar, AvatarStack, Button, Kbd, MediaThumb } from "./ui";
 
@@ -31,6 +35,10 @@ const localInput = (d: Date) => fmt(d, "yyyy-MM-dd'T'HH:mm");
 
 const isLate = (p: Post) => new Date(p.scheduledAt) <= new Date();
 const pendingNote = (p: Post) => p.review?.notes.find((n) => n.state === "pending");
+/** « Refaire en… » on the way (Claude writes, or this page draws the slides). */
+const remaking = (p: Post) => (p.review?.remake && p.review.remake.state !== "failed" ? p.review.remake : undefined);
+/** Claude is working on the post: it cannot be validated until the new version is there. */
+const working = (p: Post) => !!pendingNote(p) || !!remaking(p);
 const lastNote = (p: Post) => p.review?.notes.at(-1);
 
 async function decide(id: string, body: Record<string, unknown>): Promise<Post> {
@@ -61,15 +69,78 @@ function CheckDot({ color, className }: { color: CheckColor; className?: string 
   );
 }
 
-/** Where to make the post again in another format: the Studio, with the post's text as the idea. */
-function remakeLinks(p: Post) {
-  const idea = encodeURIComponent(p.caption.trim().slice(0, 1500));
-  return [
-    { label: "Carrousel", href: `/videos/studio/visuels?idee=${idea}&n=5` },
-    { label: "Post photo", href: `/videos/studio/visuels?idee=${idea}&n=1` },
-    { label: "Reel animé", href: `/videos/studio/anime?idee=${idea}` },
-    { label: "Face caméra", href: `/videos/studio?idee=${idea}` },
-  ];
+/** The formats Claude makes again by itself; a face cam video needs rushes, so it opens the Studio. */
+const REMAKES: { kind: RemakeKind; label: string; hint: string }[] = [
+  { kind: "carousel", label: "Carrousel", hint: "5 visuels" },
+  { kind: "photo", label: "Post photo", hint: "1 visuel" },
+  { kind: "reel", label: "Reel animé", hint: "vidéo 9:16" },
+];
+const REMAKE_NAME: Record<RemakeKind, string> = { carousel: "carrousel", photo: "post photo", reel: "reel animé" };
+
+/** The project the post belongs to, by the same rule as the server: the first one that holds all its accounts. */
+const projectOf = (p: Post, projects: Project[]) =>
+  projects.find((x) => p.accountIds.every((id) => x.accountIds.includes(id))) ?? projects.find((x) => p.accountIds.some((id) => x.accountIds.includes(id)));
+
+/**
+ * Claude wrote the slides of a « Refaire en carrousel / photo »: this page draws them in the project's look (the same
+ * drawing as the Studio's visuals), sends them to the library and attaches them to the post. One post at a time; if
+ * another page was faster, the server refuses and the visuals drawn here are removed.
+ */
+function useRemakeRenderer(queue: Post[]) {
+  const projects = useStore((s) => s.projects);
+  const uploadMedia = useStore((s) => s.uploadMedia);
+  const deleteMedia = useStore((s) => s.deleteMedia);
+  const load = useStore((s) => s.load);
+  const { profiles } = useProfiles();
+  const busy = useRef(false);
+  const tried = useRef(new Set<string>());
+  const next = queue.find((p) => p.review?.remake?.state === "render" && !tried.current.has(p.review.remake.jobId));
+  useEffect(() => {
+    const r = next?.review?.remake;
+    if (!next || !r || busy.current || profiles === undefined) return;
+    busy.current = true;
+    tried.current.add(r.jobId);
+    const post = next;
+    const ids: string[] = [];
+    (async () => {
+      try {
+        const res = await fetch(`/api/montage/jobs/${r.jobId}`);
+        const job = ((await res.json().catch(() => ({}))) as { job?: MontageJob }).job;
+        const result = job?.post?.result;
+        if (!result?.slides.length) throw new Error("Claude n'a pas écrit de visuels");
+        const project = projectOf(post, projects);
+        const profile = project ? profiles?.[project.id] : undefined;
+        const deck: Deck = {
+          ...emptyDeck(),
+          ...(profile ? { ...lookOf(profile.look), logo: profile.look.logo } : {}),
+          format: "4:5",
+          slides: result.slides.slice(0, r.kind === "photo" ? 1 : 10).map((x) => newSlide(x.title, x.body)),
+          caption: result.caption,
+        };
+        const fonts = appFonts();
+        await loadFonts(fonts);
+        const name = (deck.slides[0].title.trim() || "Visuel").replace(/\s+/g, " ").slice(0, 60);
+        for (let i = 0; i < deck.slides.length; i++) {
+          const blob = await renderSlide(deck, i, fonts);
+          const n = deck.slides.length;
+          const file = new File([blob], `${name.replace(/[^\p{L}\p{N}]+/gu, "-").toLowerCase() || "visuel"}-${i + 1}.jpg`, { type: "image/jpeg" });
+          ids.push((await uploadMedia(file, undefined, n > 1 ? `${name} (${i + 1}/${n})` : name)).id);
+        }
+        await decide(post.id, { action: "attach", jobId: r.jobId, mediaIds: ids });
+        toast.success(`Nouvelle version : ${REMAKE_NAME[r.kind]}`, { description: "L'ancienne version reste dans l'historique du post." });
+      } catch (e) {
+        await Promise.allSettled(ids.map((id) => deleteMedia(id)));
+        // Another page attached its visuals first: nothing to say.
+        if (!/déjà arrivée/.test((e as Error).message)) {
+          toast.error("Nouvelle version pas dessinée", { description: `${(e as Error).message}. Nouvel essai dans une minute.` });
+          setTimeout(() => tried.current.delete(r.jobId), 60_000);
+        }
+      } finally {
+        busy.current = false;
+        await load().catch(() => {});
+      }
+    })();
+  }, [next, profiles, projects, uploadMedia, deleteMedia, load]);
 }
 
 export function ReviewQueue() {
@@ -90,8 +161,9 @@ export function ReviewQueue() {
   const current = queue.find((p) => p.id === currentId) ?? queue[0];
   const commentRef = useRef<HTMLTextAreaElement>(null);
 
-  // A request on the way: look for Claude's new caption more often than the app does.
-  const waiting = queue.some((p) => pendingNote(p));
+  useRemakeRenderer(queue);
+  // A request on the way: look for Claude's new version more often than the app does.
+  const waiting = queue.some(working);
   useEffect(() => {
     if (!waiting) return;
     const id = setInterval(() => document.visibilityState === "visible" && load().catch(() => {}), 5000);
@@ -161,7 +233,7 @@ export function ReviewQueue() {
       } else if (k === "k" || e.key === "ArrowUp") {
         e.preventDefault();
         setCurrentId(queue[Math.max(0, i - 1)]?.id);
-      } else if (k === "v" && !busy && !isLate(current) && !pendingNote(current)) {
+      } else if (k === "v" && !busy && !isLate(current) && !working(current)) {
         e.preventDefault();
         void approve(current);
       } else if (k === "c") {
@@ -237,8 +309,8 @@ function QueueRow({ post, media, active, checked, onOpen, onCheck }: { post: Pos
   const m = media.find((x) => x.id === post.mediaId);
   const color = checkColor(checksOf(post, media, all));
   const late = isLate(post);
-  const pending = pendingNote(post);
-  const failed = lastNote(post)?.state === "failed";
+  const pending = working(post);
+  const failed = lastNote(post)?.state === "failed" || post.review?.remake?.state === "failed";
   const ref = useRef<HTMLLIElement>(null);
   useEffect(() => {
     if (active) ref.current?.scrollIntoView({ block: "nearest" });
@@ -263,7 +335,7 @@ function QueueRow({ post, media, active, checked, onOpen, onCheck }: { post: Pos
                 {late ? "En retard · " : ""}
                 {fmt(post.scheduledAt, "EEE d MMM, HH:mm")}
               </span>
-              {pending && <Loader2 className="ml-auto size-3.5 shrink-0 animate-spin text-review" aria-label="Claude corrige" />}
+              {pending && <Loader2 className="ml-auto size-3.5 shrink-0 animate-spin text-review" aria-label="Claude travaille sur ce post" />}
               {!pending && failed && <AlertTriangle className="ml-auto size-3.5 shrink-0 text-danger" aria-label="Correction impossible" />}
             </span>
           </span>
@@ -304,8 +376,32 @@ function ReviewDetail({
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
   const pending = pendingNote(post);
+  const remake = post.review?.remake;
+  const busyClaude = working(post);
   const notes = post.review?.notes ?? [];
   const versions = post.review?.versions ?? [];
+  const [acting, setActing] = useState(false);
+
+  /** A decision that changes the post and stays on it (remake, restore, rule). */
+  const act = async (body: Record<string, unknown>, ok: { title: string; description?: string }, fail: string) => {
+    setActing(true);
+    try {
+      await decide(post.id, body);
+      toast(ok.title, { description: ok.description, icon: <Sparkles className="size-4" /> });
+      await load();
+    } catch (e) {
+      toast.error(fail, { description: (e as Error).message });
+    } finally {
+      setActing(false);
+    }
+  };
+  const remakeAs = (kind: RemakeKind) =>
+    act(
+      { action: "remake", kind },
+      { title: `Claude refait le post en ${REMAKE_NAME[kind]}`, description: kind === "reel" ? "La vidéo arrive ici quand ton Mac l'a faite, en général en 5 à 15 minutes." : "Les visuels arrivent ici dans une ou deux minutes." },
+      "Pas envoyé à Claude",
+    );
+  const idea = encodeURIComponent(post.caption.trim().slice(0, 1500));
 
   const send = async () => {
     const text = note.trim();
@@ -365,6 +461,32 @@ function ReviewDetail({
             )}
           </div>
 
+          {remake && (
+            <div
+              role="status"
+              className={cn(
+                "mt-4 flex max-w-[68ch] items-start gap-2 rounded-lg border px-3 py-2.5 text-[13px]",
+                remake.state === "failed" ? "border-danger/30 bg-danger/[0.06]" : "border-review/25 bg-review-soft",
+              )}
+            >
+              {remake.state === "failed" ? <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-danger" /> : <Loader2 className="mt-0.5 size-3.5 shrink-0 animate-spin text-review" />}
+              <p className="min-w-0">
+                {remake.state === "failed" ? (
+                  <>
+                    <span className="font-medium">Pas refait en {REMAKE_NAME[remake.kind]}</span>
+                    {remake.error ? ` : ${remake.error}` : ""}. Le post est resté comme il était.
+                  </>
+                ) : remake.state === "render" ? (
+                  <>Claude a écrit le {REMAKE_NAME[remake.kind]} : dessin des visuels…</>
+                ) : (
+                  <>
+                    <span className="font-medium">Claude refait ce post en {REMAKE_NAME[remake.kind]}.</span> La nouvelle version arrive ici, l&apos;ancienne restera dans l&apos;historique.
+                  </>
+                )}
+              </p>
+            </div>
+          )}
+
           <p className="mt-4 max-w-[68ch] text-[14px] leading-relaxed whitespace-pre-wrap break-words">{post.caption || <span className="text-ink-3 italic">Pas de texte</span>}</p>
 
           {(notes.length > 0 || versions.length > 0) && (
@@ -374,25 +496,48 @@ function ReviewDetail({
                 {notes.map((n) => (
                   <li key={n.id} className="flex gap-2 text-[13px]">
                     <MessageSquare className="mt-0.5 size-3.5 shrink-0 text-ink-3" />
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="break-words">{n.text}</p>
-                      <p className={cn("text-[11.5px]", n.state === "failed" ? "text-danger" : n.state === "pending" ? "text-review" : "text-ink-3")}>
-                        {fmt(n.at, "d MMM, HH:mm")} ·{" "}
-                        {n.state === "pending" ? "Claude corrige sur ton Mac…" : n.state === "done" ? "corrigé" : `pas corrigé${n.error ? ` : ${n.error}` : ""}`}
+                      <p className={cn("flex flex-wrap items-center gap-x-2 text-[11.5px]", n.state === "failed" ? "text-danger" : n.state === "pending" ? "text-review" : "text-ink-3")}>
+                        <span>
+                          {fmt(n.at, "d MMM, HH:mm")} ·{" "}
+                          {n.state === "pending" ? "Claude corrige sur ton Mac…" : n.state === "done" ? "corrigé" : `pas corrigé${n.error ? ` : ${n.error}` : ""}`}
+                        </span>
+                        {n.state !== "pending" &&
+                          (n.kept ? (
+                            <span className="inline-flex items-center gap-1 text-ok">
+                              <Check className="size-3" strokeWidth={2.6} />
+                              règle du style
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={acting}
+                              onClick={() => act({ action: "rule", noteId: n.id }, { title: "Ajouté aux notes du style", description: "Claude suivra cette règle sur les prochains posts du projet." }, "Pas ajouté")}
+                              title="Ajouter cette demande aux notes du style du projet : Claude la suivra sur les prochains posts"
+                              className="inline-flex items-center gap-1 rounded text-ink-2 underline-offset-2 hover:text-ink hover:underline disabled:opacity-50"
+                            >
+                              <BookmarkPlus className="size-3" />
+                              Garder comme règle
+                            </button>
+                          ))}
                       </p>
                     </div>
                   </li>
                 ))}
               </ol>
               {versions.length > 0 && (
-                <details className="mt-3 text-[12.5px] text-ink-2">
-                  <summary className="cursor-pointer text-ink-3 hover:text-ink">Légendes précédentes ({versions.length})</summary>
+                <details className="mt-3 text-[12.5px] text-ink-2" open={versions.some((v) => v.remade) || undefined}>
+                  <summary className="cursor-pointer text-ink-3 hover:text-ink">Versions précédentes ({versions.length})</summary>
                   <ol className="mt-2 flex flex-col gap-2">
                     {[...versions].reverse().map((v) => (
-                      <li key={v.at} className="rounded-lg border border-line bg-surface-2/60 p-2.5 whitespace-pre-wrap break-words">
-                        <span className="mb-1 block text-[11px] text-ink-3">jusqu&apos;au {fmt(v.at, "d MMM, HH:mm")}</span>
-                        {v.caption}
-                      </li>
+                      <OldVersion
+                        key={v.at}
+                        version={v}
+                        media={media}
+                        disabled={acting || busyClaude}
+                        onRestore={() => act({ action: "restore", at: v.at }, { title: "Version rétablie", description: "La version remplacée reste dans l'historique." }, "Pas rétablie")}
+                      />
                     ))}
                   </ol>
                 </details>
@@ -442,9 +587,9 @@ function ReviewDetail({
             )}
             <Button
               variant="primary"
-              disabled={busy || !!pending || blocked || (late && !atValid)}
+              disabled={busy || busyClaude || blocked || (late && !atValid)}
               onClick={() => onApprove(post, late ? at : undefined)}
-              title={pending ? "Attends la nouvelle version de Claude" : blocked ? "Corrige d'abord ce qui est en rouge" : undefined}
+              title={busyClaude ? "Attends la nouvelle version de Claude" : blocked ? "Corrige d'abord ce qui est en rouge" : undefined}
             >
               <Check className="size-4" strokeWidth={2.4} />
               Valider
@@ -452,19 +597,36 @@ function ReviewDetail({
             </Button>
 
             <Menu.Root>
-              <Menu.Trigger className="press inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 text-[13.5px] font-medium shadow-card outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent/50">
+              <Menu.Trigger
+                disabled={busyClaude || acting}
+                className="press inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 text-[13.5px] font-medium shadow-card outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent/50 disabled:pointer-events-none disabled:opacity-50"
+              >
+                {acting ? <Loader2 className="size-3.5 animate-spin" /> : null}
                 Refaire en…
                 <ChevronDown className="size-3.5 text-ink-3" />
               </Menu.Trigger>
               <Menu.Portal>
                 <Menu.Positioner side="top" align="start" sideOffset={6} className="z-50">
-                  <Menu.Popup className="pop min-w-48 rounded-xl border border-line-strong bg-surface p-1 shadow-card outline-none">
-                    <p className="px-2.5 pt-1.5 pb-1 text-[11.5px] text-ink-3">Le Studio s&apos;ouvre avec le sujet du post</p>
-                    {remakeLinks(post).map((l) => (
-                      <Menu.Item key={l.label} render={<Link href={l.href} />} className="flex h-8 items-center rounded-lg px-2.5 text-[13px] outline-none data-[highlighted]:bg-ink/5">
-                        {l.label}
+                  <Menu.Popup className="pop min-w-56 rounded-xl border border-line-strong bg-surface p-1 shadow-card outline-none">
+                    <p className="px-2.5 pt-1.5 pb-1 text-[11.5px] text-ink-3">Claude refait le post, il revient ici</p>
+                    {REMAKES.map((r) => (
+                      <Menu.Item
+                        key={r.kind}
+                        onClick={() => void remakeAs(r.kind)}
+                        className="flex h-8 items-center justify-between gap-4 rounded-lg px-2.5 text-[13px] outline-none data-[highlighted]:bg-ink/5"
+                      >
+                        {r.label}
+                        <span className="text-[11.5px] text-ink-3">{r.hint}</span>
                       </Menu.Item>
                     ))}
+                    <div className="my-1 h-px bg-line" />
+                    <Menu.Item
+                      render={<Link href={`/videos/studio?idee=${idea}`} />}
+                      className="flex h-8 items-center justify-between gap-4 rounded-lg px-2.5 text-[13px] outline-none data-[highlighted]:bg-ink/5"
+                    >
+                      Face caméra
+                      <span className="text-[11.5px] text-ink-3">dans le Studio</span>
+                    </Menu.Item>
                   </Menu.Popup>
                 </Menu.Positioner>
               </Menu.Portal>
@@ -536,5 +698,37 @@ function ReviewDetail({
         </div>
       </aside>
     </section>
+  );
+}
+
+/** An earlier version of the post: its caption and media, and a way back to it. */
+function OldVersion({ version: v, media, disabled, onRestore }: { version: PostVersion; media: Media[]; disabled: boolean; onRestore: () => void }) {
+  const items = (v.mediaIds ?? (v.mediaId ? [v.mediaId] : [])).map((id) => media.find((m) => m.id === id)).filter((m): m is Media => !!m);
+  return (
+    <li className="rounded-lg border border-line bg-surface-2/60 p-2.5">
+      <div className="mb-1.5 flex items-center gap-2 text-[11px] text-ink-3">
+        <span>
+          jusqu&apos;au {fmt(v.at, "d MMM, HH:mm")}
+          {v.remade ? ` · remplacée par le ${REMAKE_NAME[v.remade]}` : !items.length ? " · légende seule" : ""}
+        </span>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onRestore}
+          className="ml-auto inline-flex items-center gap-1 rounded px-1 text-ink-2 hover:text-ink hover:underline disabled:pointer-events-none disabled:opacity-50"
+        >
+          <History className="size-3" />
+          Revenir à cette version
+        </button>
+      </div>
+      {items.length > 0 && (
+        <div className="mb-2 flex gap-1.5 overflow-x-auto">
+          {items.map((m) => (
+            <MediaThumb key={m.id} media={m} showMeta={false} className="size-14 shrink-0 rounded-md" />
+          ))}
+        </div>
+      )}
+      <p className="whitespace-pre-wrap break-words">{v.caption || <span className="italic">Pas de texte</span>}</p>
+    </li>
   );
 }

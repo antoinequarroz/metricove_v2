@@ -18,13 +18,35 @@ export type ReviewNote = {
   state: "pending" | "done" | "failed";
   jobId?: string;
   error?: string;
+  /** Kept as a rule of the project's style (« Garder comme règle »). */
+  kept?: boolean;
 };
 
-/** What happened to a post while it waited for validation: requests, and the captions it had before. */
+/** The formats « Refaire en… » makes by itself. */
+export type RemakeKind = "carousel" | "photo" | "reel";
+
+/** An earlier version of a post waiting for validation: its caption, and its media when « Refaire en… » replaced them. */
+export type PostVersion = {
+  caption: string;
+  /** When it was replaced. */
+  at: string;
+  mediaId?: string;
+  mediaIds?: string[];
+  format?: PostFormat;
+  /** The version was replaced by a remake in this format. */
+  remade?: RemakeKind;
+};
+
+/** What happened to a post while it waited for validation: requests, the versions it had before, a remake on the way. */
 export type PostReview = {
   notes: ReviewNote[];
-  /** Earlier captions, oldest first. */
-  versions: { caption: string; at: string }[];
+  /** Earlier versions, oldest first. */
+  versions: PostVersion[];
+  /**
+   * « Refaire en… » on the way: Claude writes the new version (pending), the page draws the slides Claude wrote
+   * (render, carousel and photo only), or it failed.
+   */
+  remake?: { kind: RemakeKind; jobId: string; at: string; state: "pending" | "render" | "failed"; error?: string };
 };
 
 export type Account = {
