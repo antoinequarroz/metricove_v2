@@ -6,11 +6,13 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { checkColor, postChecks, type Check as PostCheck, type CheckColor } from "@/lib/checks";
+import { fmtChf, fmtSeconds } from "@/lib/costs";
 import type { MontageJob } from "@/lib/montage";
 import { NETWORKS } from "@/lib/networks";
 import { lookOf } from "@/lib/profiles";
 import { useProjectAccounts, useStore } from "@/lib/store";
 import type { Account, Media, Post, PostVersion, Project, RemakeKind } from "@/lib/types";
+import { useCosts } from "@/lib/use-costs";
 import { useProfiles } from "@/lib/use-profiles";
 import { cn, fmt } from "@/lib/utils";
 import { appFonts, type Deck, emptyDeck, loadFonts, newSlide, renderSlide } from "@/lib/visuals";
@@ -377,6 +379,9 @@ function ReviewDetail({
   const [sending, setSending] = useState(false);
   const pending = pendingNote(post);
   const remake = post.review?.remake;
+  // What the video of the post cost to make (METRI-70).
+  const { summary: costs } = useCosts();
+  const videoCost = post.mediaId ? costs?.media[post.mediaId] : undefined;
   const busyClaude = working(post);
   const notes = post.review?.notes ?? [];
   const versions = post.review?.versions ?? [];
@@ -433,6 +438,11 @@ function ReviewDetail({
               {post.preparedBy ?? (post.origin === "hermes" ? "Hermes" : "Claude")}
             </span>
             {post.createdAt && <span>préparé le {fmt(post.createdAt, "d MMM 'à' HH:mm")}</span>}
+            {videoCost && (
+              <span title={costs?.rates.claudeSubscription && videoCost.claudeApi > 0 ? `Claude inclus dans l'abonnement (${fmtChf(videoCost.claudeApi)} au prix API)` : undefined}>
+                vidéo : {fmtChf(videoCost.chf)} · {fmtSeconds(videoCost.seconds)}
+              </span>
+            )}
             <span className={cn("inline-flex items-center gap-1", late && "text-danger")}>
               <Clock className="size-3.5" />
               {late ? "Date proposée passée : " : "Proposé pour "}

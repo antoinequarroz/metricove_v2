@@ -2,7 +2,7 @@
 // Un reel animé (kind "motion") a ses propres actions motion (création ou retouche par Claude) et preview (retouche à la main).
 import { existsSync, readdirSync, statSync, rmSync, writeFileSync } from "node:fs";
 import { join, basename } from "node:path";
-import { ensureDir, assertSpace, themeFor, log, round, withJobSignal, jobSignal } from "./util.mjs";
+import { ensureDir, assertSpace, themeFor, log, round, withJobSignal, jobSignal, withUsage } from "./util.mjs";
 import { localRushes } from "./rushes.mjs";
 import { transcribe, sentences } from "./transcribe.mjs";
 import { proposeEdit, proposeBroll, writeScript, withModel } from "./claude.mjs";
@@ -98,10 +98,24 @@ export async function handle(api, cfg, claimed, { watchMs } = {}) {
   // Un reel (kind "motion") garde ses propres règles : le reel vidéo a sa veille, le reel à scènes s'arrête sur un 404 entre deux étapes.
   const watch = j && !api.dryRun && j.kind !== "motion" ? watchJob(api, j, watchMs) : null;
   const jobApi = watch ? guardApi(api, watch.signal) : api;
+  // What the job cost (METRI-70): Claude, voice-over, music, and the time the machine spent on it.
+  const usage = {};
+  const t0 = Date.now();
   try {
-    return await withModel(j?.model, () => withJobSignal(watch?.signal, () => handleJob(jobApi, cfg, claimed)), j?.effort);
+    return await withUsage(usage, () => withModel(j?.model, () => withJobSignal(watch?.signal, () => handleJob(jobApi, cfg, claimed)), j?.effort));
   } finally {
     watch?.done();
+    if (j && !api.dryRun) await sendUsage(api, j.id, { ...usage, computeS: Math.round((Date.now() - t0) / 1000) });
+  }
+}
+
+/** Sent after the result (even after a cancel: the work was done all the same). A site before METRI-70 ignores it. */
+async function sendUsage(api, id, usage) {
+  try {
+    await api.patch(id, { usage });
+  } catch (e) {
+    // The job may be gone (deleted from the page): nothing to count it on.
+    if (e?.status !== 404) log(`[${id.slice(0, 8)}] coût non envoyé : ${e.message}`);
   }
 }
 

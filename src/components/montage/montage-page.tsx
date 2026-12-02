@@ -1,5 +1,6 @@
 "use client";
 
+import { CostTag } from "../cost-tag";
 import { Check, ChevronRight, Clapperboard, Film, Scissors, Trash2, Wand2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -113,6 +114,7 @@ function JobRow({ job, index, onDeleted }: { job: MontageJob; index: number; onD
           {job.kind === "motion" ? "Reel animé" : `${job.brief.format} · ${job.rushIds.length} rush${job.rushIds.length > 1 ? "es" : ""}`}
           {last ? ` · version ${last.n}` : ""} · {fmt(job.updatedAt, "d MMM, HH:mm")}
           {job.status === "failed" && job.error ? ` · ${job.error}` : ""}
+          {job.usage && <CostTag usage={job.usage} className="before:content-['_·_']" />}
         </p>
         {(job.status === "working" || job.status === "rendering") && (
           <div className="mt-2 flex items-center gap-3">

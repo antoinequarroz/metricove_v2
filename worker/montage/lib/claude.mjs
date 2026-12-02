@@ -1,7 +1,7 @@
 // Propositions de Claude Code (abonnement du Mac) : choix des phrases, ordre, mots coupés, 3 accroches, fin, zooms,
 // mots clés, emojis, musique ; textes de prompteur. Read reste permis : Claude lit les images des notes dessinées.
 import { AsyncLocalStorage } from "node:async_hooks";
-import { run, log, sleep, fmtDelay, jobSignal } from "./util.mjs";
+import { run, log, sleep, fmtDelay, jobSignal, addUsage } from "./util.mjs";
 import { voiceRules } from "./voice.mjs";
 
 const wordRefs = (description) => ({
@@ -86,12 +86,26 @@ export async function ask(cfg, prompt, schema, cwd) {
     throw badModel(cfg, e.message) || e;
   }
   const j = JSON.parse(out);
+  countClaude(j);
   if (j.is_error) throw badModel(cfg, j.result) || new Error(`Claude : ${j.result || "erreur"}`);
   if (!schema) return String(j.result || "").trim();
   if (j.structured_output) return j.structured_output;
   const m = String(j.result || "").match(/\{[\s\S]*\}/);
   if (!m) throw new Error("Claude n'a pas renvoyé de JSON exploitable.");
   return JSON.parse(m[0]);
+}
+
+/** Le coût d'un appel à Claude (événement result de `claude -p`) compté dans la tâche en cours. */
+function countClaude(j) {
+  if (!j || typeof j !== "object") return;
+  const u = j.usage || {};
+  addUsage({
+    claudeUsd: Number(j.total_cost_usd),
+    claudeCalls: 1,
+    claudeMs: Number(j.duration_ms),
+    inTokens: (Number(u.input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0) + (Number(u.cache_read_input_tokens) || 0),
+    outTokens: Number(u.output_tokens),
+  });
 }
 
 const fmtTime = (s) => s.toFixed(1);
@@ -358,7 +372,7 @@ export async function askStream(cfg, prompt, schema, cwd, { tools = "", timeoutM
     failure = e;
   }
   stats.ms = Date.now() - t0; stats.chars = chars;
-  if (result) { stats.cost = result.total_cost_usd; }
+  if (result) { stats.cost = result.total_cost_usd; countClaude(result); }
   const trouble = result?.is_error || !result ? claudeTrouble(result?.result || result?.subtype || failure?.stderr || failure?.message, rate) : null;
   if (trouble) {
     const bad = badModel(cfg, result?.result || failure?.stderr || failure?.message);
@@ -414,6 +428,7 @@ async function plainAsk(cfg, prompt, schema, cwd, { timeoutMs, signal = jobSigna
   stats.ms = Date.now() - t0;
   let j;
   try { j = JSON.parse(out); } catch { throw err("Claude n'a pas renvoyé de JSON.", "BAD_OUTPUT"); }
+  countClaude(j);
   if (j.is_error) { const bad = badModel(cfg, j.result); if (bad) throw bad; const t = claudeTrouble(j.result); throw err(t.message, t.kind === "auth" ? "AUTH" : t.kind === "limit" ? "LIMIT" : "CLAUDE"); }
   stats.cost = j.total_cost_usd;
   return structured(j);
