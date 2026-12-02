@@ -2,7 +2,7 @@
 // Un reel animé (kind "motion") a ses propres actions motion (création ou retouche par Claude) et preview (retouche à la main).
 import { existsSync, readdirSync, statSync, rmSync, writeFileSync } from "node:fs";
 import { join, basename } from "node:path";
-import { ensureDir, assertSpace, themeFor, log, round } from "./util.mjs";
+import { ensureDir, assertSpace, themeFor, log, round, withJobSignal, jobSignal } from "./util.mjs";
 import { localRushes } from "./rushes.mjs";
 import { transcribe, sentences } from "./transcribe.mjs";
 import { proposeEdit, proposeBroll, writeScript, withModel } from "./claude.mjs";
@@ -21,7 +21,7 @@ import { planContent } from "./plan.mjs";
 import { cleanMotion, makeMotion, renderPlan } from "./motion.mjs";
 import { reviseMotion, writeReelMarks } from "./motion-revise.mjs";
 import { directMotion } from "./motion-direct.mjs";
-import { handleVideo, isVideoJob } from "./reel/index.mjs";
+import { cancelled, handleVideo, isVideoJob } from "./reel/index.mjs";
 import { makeAssets } from "./asset.mjs";
 import { referenceImages } from "./voice.mjs";
 
@@ -50,11 +50,59 @@ export function sweepRuns(cfg) {
   return n;
 }
 
+/** Toutes les 10 s, la tâche est relue : annulée, supprimée ou reprise ailleurs, son travail s'arrête. */
+export const WATCH_MS = 10_000;
+
+/**
+ * Veille d'une tâche (METRI-12) : annulée depuis la page (plus d'action), supprimée (404) ou reprise par une autre
+ * réclamation (run.startedAt changé), elle déclenche le signal. Les appels à Claude le lisent (withJobSignal) et le
+ * processus claude est tué ; les écritures vers Metricove qui suivent sont coupées (guardApi).
+ * Pas pour un reel (kind "motion") : le reel vidéo a sa propre veille (reel/index.mjs), le reel à scènes son contrôle entre étapes.
+ */
+export function watchJob(api, job, everyMs = WATCH_MS) {
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const run = job.run?.startedAt;
+  const stop = (why) => { if (!signal.aborted) { log(`[${job.id.slice(0, 8)}] ${why} : arrêt de Claude`); controller.abort(cancelled(why)); } };
+  let busy = false, warned = false;
+  const timer = setInterval(async () => {
+    if (busy || signal.aborted) return;
+    busy = true;
+    try {
+      const now = await api.job(job.id, { signal });
+      if (!now) stop("demande supprimée depuis la page");
+      else if (!now.action) stop("demande annulée depuis la page");
+      else if (run && now.run?.startedAt && now.run.startedAt !== run) stop("demande reprise par un autre worker");
+    } catch (e) {
+      if (!signal.aborted && !warned) { warned = true; log(`[${job.id.slice(0, 8)}] veille de la tâche impossible (${e.message}) : on continue`); }
+    } finally { busy = false; }
+  }, everyMs);
+  timer.unref?.();
+  return { signal, stop, done: () => clearInterval(timer) };
+}
+
+/** L'API vue par une tâche veillée : après l'annulation, plus aucune écriture ne part (ni étape, ni résultat, ni échec). */
+export function guardApi(api, signal) {
+  const g = Object.create(api);
+  g.req = (method, path, o = {}) => {
+    if (signal.aborted && method !== "GET") return Promise.reject(signal.reason);
+    return api.req.call(g, method, path, o);
+  };
+  return g;
+}
+
 /** Une tâche, avec le modèle Claude et la puissance qu'elle demande (job.model, posé par Metricove depuis la vidéo ou Réglages). */
-export async function handle(api, cfg, claimed) {
+export async function handle(api, cfg, claimed, { watchMs } = {}) {
   const j = claimed?.job;
   if (j?.model || j?.effort) log(`[${j.id.slice(0, 8)}] Claude : ${[j.model && `modèle ${j.model}`, j.effort && `puissance ${j.effort}`].filter(Boolean).join(", ")}`);
-  return withModel(j?.model, () => handleJob(api, cfg, claimed), j?.effort);
+  // Un reel (kind "motion") garde ses propres règles : le reel vidéo a sa veille, le reel à scènes s'arrête sur un 404 entre deux étapes.
+  const watch = j && !api.dryRun && j.kind !== "motion" ? watchJob(api, j, watchMs) : null;
+  const jobApi = watch ? guardApi(api, watch.signal) : api;
+  try {
+    return await withModel(j?.model, () => withJobSignal(watch?.signal, () => handleJob(jobApi, cfg, claimed)), j?.effort);
+  } finally {
+    watch?.done();
+  }
 }
 
 async function handleJob(api, cfg, { job, action, rushes = [], media }) {
@@ -318,7 +366,9 @@ async function handleJob(api, cfg, { job, action, rushes = [], media }) {
     throw new Error(`Action inconnue : ${action}`);
   } catch (e) {
     // Une annulation venue de la page (tâche supprimée, arrêtée ou reprise ailleurs) n'envoie pas d'échec.
-    if (e?.cancelled) { log(`[${job.id.slice(0, 8)}] ${e.message} : arrêt sans rien envoyer`); return; }
+    // Une annulation : la raison du signal, même quand l'erreur levée est celle d'un processus tué ou d'une écriture coupée.
+    const stopped = e?.cancelled ? e : jobSignal()?.aborted ? jobSignal().reason : null;
+    if (stopped) { log(`[${job.id.slice(0, 8)}] ${stopped.message} : arrêt sans rien envoyer`); return; }
     log(`[${job.id.slice(0, 8)}] échec :`, e.message);
     // Un reel vidéo porte l'identité de son passage : l'échec d'un passage déjà terminé est refusé (409) par Metricove.
     const run = video && job.run?.startedAt !== undefined ? job.run.startedAt : undefined;

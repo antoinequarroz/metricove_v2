@@ -1,4 +1,5 @@
 // Outils communs : configuration, commandes, disque, journal.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn, execFileSync } from "node:child_process";
 import { isatty } from "node:tty";
 import { StringDecoder } from "node:string_decoder";
@@ -288,6 +289,14 @@ function abortError(cmd, signal) {
   e.code = "ABORT";
   return e;
 }
+
+/**
+ * L'annulation de la tâche en cours (METRI-12) : posée par jobs.mjs autour d'une tâche, lue par chaque appel à Claude
+ * qui n'a pas son propre signal. Annuler la demande depuis la page tue alors le processus claude au lieu de le laisser finir.
+ */
+const jobScope = new AsyncLocalStorage();
+export const withJobSignal = (signal, fn) => (signal ? jobScope.run(signal, fn) : fn());
+export const jobSignal = () => jobScope.getStore();
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
