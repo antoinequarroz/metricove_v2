@@ -14,6 +14,7 @@ type Overview = {
   from: string;
   to: string;
   morning: boolean;
+  weekly: boolean;
   alerts: boolean;
   hasPass: boolean;
   ready: boolean;
@@ -34,7 +35,7 @@ export function MailSection({ delay = 0 }: { delay?: number }) {
   const [failed, setFailed] = useState("");
   const [form, setForm] = useState({ host: "", port: "587", secure: false, user: "", pass: "", from: "", to: "" });
   const [saving, setSaving] = useState(false);
-  const [testing, setTesting] = useState<"" | "simple" | "digest">("");
+  const [testing, setTesting] = useState<"" | "simple" | "digest" | "weekly">("");
 
   useEffect(() => {
     fetch("/api/settings/mail")
@@ -65,7 +66,7 @@ export function MailSection({ delay = 0 }: { delay?: number }) {
     }
   };
 
-  const test = async (kind: "simple" | "digest") => {
+  const test = async (kind: "simple" | "digest" | "weekly") => {
     setTesting(kind);
     try {
       await json(await fetch("/api/settings/mail", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ test: kind }) }));
@@ -77,14 +78,14 @@ export function MailSection({ delay = 0 }: { delay?: number }) {
     }
   };
 
-  const toggle = (key: "morning" | "alerts", value: boolean) => put({ [key]: value }).catch((e: Error) => toast.error("Non enregistré", { description: e.message }));
+  const toggle = (key: "morning" | "weekly" | "alerts", value: boolean) => put({ [key]: value }).catch((e: Error) => toast.error("Non enregistré", { description: e.message }));
   const field = (key: keyof typeof form) => ({ value: String(form[key]), onChange: (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [key]: e.target.value })) });
 
   return (
     <section id="alertes" className="rise scroll-mt-4" style={{ animationDelay: `${delay}ms` }}>
-      <h2 className="text-[15px] font-semibold">Alertes et mail du matin</h2>
+      <h2 className="text-[15px] font-semibold">Alertes et mails</h2>
       <p className="mt-1.5 text-[13px] text-ink-3">
-        Metricove t&apos;écrit quand une publication échoue pour de bon, quand ton Mac ne répond plus alors que du travail l&apos;attend, et chaque matin à 8 h s&apos;il y a quelque chose à faire.
+        Metricove t&apos;écrit quand une publication échoue pour de bon, quand ton Mac ne répond plus alors que du travail l&apos;attend, chaque matin à 8 h s&apos;il y a quelque chose à faire, et le lundi avec le rapport de la semaine.
       </p>
       <div className="mt-3 overflow-hidden rounded-xl border border-line bg-surface shadow-card">
         {!data ? (
@@ -93,6 +94,7 @@ export function MailSection({ delay = 0 }: { delay?: number }) {
           <>
             <div className="flex flex-col divide-y divide-line">
               <Toggle label="Mail du matin" hint="À 8 h : les posts à valider, les échecs, hier et aujourd'hui, l'état du Mac." on={data.morning} onChange={(v) => toggle("morning", v)} />
+              <Toggle label="Rapport de la semaine" hint="Le lundi à 8 h : publications, vues, abonnés gagnés, ce qui marche et trois conseils." on={data.weekly} onChange={(v) => toggle("weekly", v)} />
               <Toggle label="Alertes" hint="Un échec de publication après les nouveaux essais, et le Mac absent plus de 30 min." on={data.alerts} onChange={(v) => toggle("alerts", v)} />
             </div>
 
@@ -156,6 +158,10 @@ export function MailSection({ delay = 0 }: { delay?: number }) {
                 <Button type="button" variant="ghost" disabled={!data.ready || !!testing} onClick={() => test("digest")}>
                   {testing === "digest" && <Loader2 className="size-4 animate-spin" />}
                   Recevoir le mail du matin maintenant
+                </Button>
+                <Button type="button" variant="ghost" disabled={!data.ready || !!testing} onClick={() => test("weekly")}>
+                  {testing === "weekly" && <Loader2 className="size-4 animate-spin" />}
+                  Recevoir le rapport de la semaine
                 </Button>
               </div>
               <p className="text-[12px] text-ink-3 sm:col-span-2">Le mot de passe reste sur le serveur : la page ne le relit jamais.</p>

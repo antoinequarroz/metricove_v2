@@ -1,7 +1,8 @@
 "use client";
 
-import { ArrowDownRight, ArrowUpRight, ExternalLink, Eye, Heart, MessageCircle, RefreshCw, Share2 } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, CalendarRange, ExternalLink, Eye, Heart, MessageCircle, RefreshCw, Share2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import Link from "next/link";
 import { fr } from "date-fns/locale";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -142,7 +143,11 @@ export function StatsPage() {
             {view.updatedAt ? `Mis à jour ${formatDistanceToNow(view.updatedAt, { locale: fr, addSuffix: true })}` : "Comptes et posts"}
           </p>
         </div>
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+          <Link href="/stats/semaine" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-[13px] font-medium transition-colors duration-150 hover:bg-surface-2">
+            <CalendarRange className="size-4" />
+            Rapport de la semaine
+          </Link>
           <Button onClick={() => refresh()} disabled={refreshing || !data?.available} title="Relit chaque réseau. X coûte quelques centimes par lecture.">
             <RefreshCw className={cn("size-4", refreshing && "animate-spin")} />
             {refreshing ? "Lecture…" : "Actualiser"}
