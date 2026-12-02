@@ -1,6 +1,6 @@
 "use client";
 
-import { Play, Sparkles, Bot, Upload } from "lucide-react";
+import { Play, Sparkles, Bot, Upload, PenLine, Eye, Clock, LoaderCircle, Check, TriangleAlert, Hand, type LucideIcon } from "lucide-react";
 import { forwardRef } from "react";
 import { NetworkBadge } from "@/lib/networks";
 import { useStore } from "@/lib/store";
@@ -179,21 +179,33 @@ export function MediaThumb({
   );
 }
 
-export const STATUS_META: Record<PostStatus, { label: string; dot: string; text: string }> = {
-  draft: { label: "Brouillon", dot: "bg-ink-3", text: "text-ink-2" },
-  review: { label: "À valider", dot: "bg-review", text: "text-review" },
-  scheduled: { label: "Programmé", dot: "bg-accent", text: "text-accent" },
-  publishing: { label: "Publication…", dot: "bg-accent animate-pulse", text: "text-accent" },
-  published: { label: "Publié", dot: "bg-ok", text: "text-ok" },
-  failed: { label: "Échec", dot: "bg-danger", text: "text-danger" },
+type StatusLook = { label: string; dot: string; text: string; icon: LucideIcon; spin?: boolean };
+
+export const STATUS_META: Record<PostStatus, StatusLook> = {
+  draft: { label: "Brouillon", dot: "bg-ink-3", text: "text-ink-2", icon: PenLine },
+  review: { label: "À valider", dot: "bg-review", text: "text-review", icon: Eye },
+  scheduled: { label: "Programmé", dot: "bg-accent", text: "text-accent", icon: Clock },
+  publishing: { label: "Publication…", dot: "bg-accent animate-pulse", text: "text-accent", icon: LoaderCircle, spin: true },
+  published: { label: "Publié", dot: "bg-ok", text: "text-ok", icon: Check },
+  failed: { label: "Échec", dot: "bg-danger", text: "text-danger", icon: TriangleAlert },
 };
 
+/** Published on TikTok's side but still waiting for Antoine in the TikTok app. */
+export const TIKTOK_INBOX_LOOK: StatusLook = { label: "À finaliser dans TikTok", dot: "bg-warn animate-pulse", text: "text-warn", icon: Hand };
+
+export const statusLook = (status: PostStatus, inbox = false): StatusLook => (inbox && status === "published" ? TIKTOK_INBOX_LOOK : STATUS_META[status]);
+
+export function StatusIcon({ status, inbox = false, className }: { status: PostStatus; inbox?: boolean; className?: string }) {
+  const m = statusLook(status, inbox);
+  const Icon = m.icon;
+  return <Icon aria-hidden className={cn("size-3 shrink-0", m.text, m.spin && "animate-spin", className)} strokeWidth={2.25} />;
+}
+
 export function StatusPill({ status, inbox = false }: { status: PostStatus; inbox?: boolean }) {
-  // Published on TikTok's side but still waiting for Antoine in the app.
-  const m = inbox && status === "published" ? { label: "À finaliser dans TikTok", dot: "bg-warn animate-pulse", text: "text-warn" } : STATUS_META[status];
+  const m = statusLook(status, inbox);
   return (
-    <span className={cn("inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2 py-0.5 text-[11.5px] font-medium", m.text)}>
-      <span className={cn("size-1.5 rounded-full", m.dot)} />
+    <span className={cn("inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2 py-0.5 text-[11.5px] font-medium whitespace-nowrap", m.text)}>
+      <StatusIcon status={status} inbox={inbox} />
       {m.label}
     </span>
   );

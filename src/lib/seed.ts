@@ -63,5 +63,6 @@ export function seedPosts(now = new Date()): Post[] {
     { ...p("p18", ["yt-main", "ig-main"], "Comment j'automatise mes vidéos avec Claude Code, du script à la publication.", 4, 17, 0, "scheduled", "claude-code", "m4"), youtube: { title: "J'automatise toute ma création de contenu avec Claude Code", format: "video", privacy: "public" } },
     { ...p("p19", ["yt-main"], "Le setup VPS en 30 secondes.", 7, 12, 0, "scheduled", "claude-code", "m2"), youtube: { title: "Mon setup VPS en 30 secondes", format: "short", privacy: "public" } },
     p("p17", ["ig-studio"], "Moodboard du mois.", 15, 20, 0, "scheduled", "manual"),
+    p("p20", ["ig-main", "fb-page"], "Préparé par l'agent : 3 livres pour la rentrée.", 1, 18, 0, "review", "claude-code", "m3"),
   ];
 }
