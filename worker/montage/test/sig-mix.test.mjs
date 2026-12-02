@@ -69,7 +69,7 @@ const probe = (f) => JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_e
 /** Sonie intégrée, crête et RMS (dB) d'un fichier, ou de sa tranche [from, to] s. */
 function measured(f, from = 0, to = 0) {
   const trim = to > from ? `atrim=${from}:${to},` : "";
-  const r = execFileSync("sh", ["-c", `ffmpeg -hide_banner -nostats -i "${f}" -af "${trim}ebur128=framelog=quiet,astats=metadata=0:measure_perchannel=none" -f null - 2>&1`], { encoding: "utf8" });
+  const r = execFileSync("sh", ["-c", `ffmpeg -hide_banner -nostats -i "${f}" -af "${trim}ebur128=framelog=-8,astats=metadata=0:measure_perchannel=none" -f null - 2>&1`], { encoding: "utf8" });
   const I = /I:\s*(-?[\d.]+|-inf)\s*LUFS/.exec(r);
   const peak = /Peak level dB:\s*(-?[\d.]+|-inf)/.exec(r);
   const rms = /RMS level dB:\s*(-?[\d.]+|-inf)/.exec(r);

@@ -73,7 +73,7 @@ export function musicPlan(analysis, { fpb, D, drop, start = 0 }) {
 
 /** La sonie intégrée (LUFS) d'un fichier (passé par la chaîne `af`, options d'entrée `pre`), null pour un silence. */
 async function loudness(file, signal, { af = "", pre = [] } = {}) {
-  const err = await run("ffmpeg", ["-hide_banner", "-nostats", ...pre, "-i", file, "-af", `${af ? `${af},` : ""}ebur128=framelog=quiet`, "-f", "null", "-"], { stderr: true, timeoutMs: 120_000, signal });
+  const err = await run("ffmpeg", ["-hide_banner", "-nostats", ...pre, "-i", file, "-af", `${af ? `${af},` : ""}ebur128=framelog=-8`, "-f", "null", "-"], { stderr: true, timeoutMs: 120_000, signal });
   const m = /Integrated loudness:\s*I:\s*(-?[\d.]+|-inf)\s*LUFS/i.exec(String(err));
   const v = m ? Number(m[1]) : NaN;
   return Number.isFinite(v) && v > -70 ? v : null;
