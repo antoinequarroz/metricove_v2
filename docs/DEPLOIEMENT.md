@@ -79,11 +79,46 @@ curl -H "Authorization: <clé>" https://postiz.antoinequarroz.ch/api/public/v1/i
 
 Si tu obtiens une 404, essaie sans `/api` (`https://postiz.antoinequarroz.ch/public/v1/integrations`), puis corrige `POSTIZ_URL`.
 
-## Mettre à jour
+## Mettre à jour (une commande, sans build sur le VPS)
+
+À chaque fusion dans `main`, GitHub Actions construit les images et les pousse dans ghcr.io :
+`ghcr.io/antoinequarroz/metricove-v2` (site) et `ghcr.io/antoinequarroz/metricove-worker` (worker cloud), avec les
+étiquettes `latest` et le sha du commit. Le VPS ne construit plus rien : il tire l'image.
+
+Depuis le Mac :
 
 ```bash
-cd ~/metricove && git pull && cd deploy && docker compose up -d --build
+ssh antoine-vps ~/metricove-v2/deploy/deployer.sh
 ```
+
+Le script met le dépôt à jour (`git pull`), tire `latest` et sauvegarde la base à chaud dans
+`/data/sauvegardes/` (il garde les 10 dernières). Ensuite, il redémarre le site et attend que le conteneur soit
+`healthy` puis que `https://metricove.postmelo.ch/login` réponde 200. **Si la nouvelle version ne répond pas, il revient
+tout seul à l'ancienne image et remet la base sauvegardée quelques secondes plus tôt.**
+
+| Commande | Effet |
+|---|---|
+| `deployer.sh` ou `deployer.sh site` | site, dernière image de `main` |
+| `deployer.sh site <sha>` | site, une image précise |
+| `deployer.sh worker` | worker cloud de montage (redémarré seulement si l'image a changé) |
+| `deployer.sh tout` | site puis worker |
+| `deployer.sh rollback` | site : retour à l'image d'avant (la base reste telle quelle) |
+| `deployer.sh rollback site --avec-base` | idem, et remet la base sauvegardée avant le dernier déploiement |
+| `deployer.sh rollback worker` | worker : retour à l'image d'avant |
+| `deployer.sh etat` | images en service, image précédente, derniers déploiements |
+
+Journal : `~/.metricove-deploiements.log`. Un seul déploiement à la fois (verrou `flock`).
+
+**Une seule fois, si ghcr.io refuse le téléchargement** (paquet privé) : soit tu rends les paquets publics
+(GitHub → Packages → metricove-v2 et metricove-worker → Package settings → Change visibility), soit tu connectes le
+VPS depuis le Mac :
+
+```bash
+gh auth refresh -s read:packages && gh auth token | ssh antoine-vps docker login ghcr.io -u antoinequarroz --password-stdin
+```
+
+Ancienne méthode, à garder seulement en secours (build sur le VPS, qui a déjà fait geler le serveur) :
+`cd ~/metricove-v2/deploy && docker compose -p metricove-v2 -f compose.social.yml up -d --build`.
 
 ## Sauvegarder
 

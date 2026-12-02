@@ -1,10 +1,15 @@
-# Builds the Docker image on GitHub, so the VPS only has to load the finished image.
+# Construit l'image du site sur GitHub et la pousse dans ghcr.io : le VPS n'a plus qu'à la tirer
+# (deploy/deployer.sh, METRI-62). Étiquettes : latest (dernier main) et le sha complet du commit.
 name: Image Docker
 
 on:
   push:
-    branches: [main, feat/build-github]
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
 
 jobs:
   build:
@@ -12,18 +17,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
-      - name: Construire l'image
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Construire et pousser l'image
         uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64
-          tags: metricove-v2:latest
-          outputs: type=docker,dest=/tmp/metricove-v2.tar
-      - name: Compresser
-        run: gzip -9 /tmp/metricove-v2.tar && ls -lh /tmp/metricove-v2.tar.gz
-      - uses: actions/upload-artifact@v4
-        with:
-          name: metricove-image
-          path: /tmp/metricove-v2.tar.gz
-          compression-level: 0
-          retention-days: 7
+          push: true
+          tags: |
+            ghcr.io/antoinequarroz/metricove-v2:latest
+            ghcr.io/antoinequarroz/metricove-v2:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Commande de déploiement
+        run: |
+          echo "### Image prête" >> "$GITHUB_STEP_SUMMARY"
+          echo '`ssh antoine-vps ~/metricove-v2/deploy/deployer.sh` (ou `deployer.sh site ${{ github.sha }}`)' >> "$GITHUB_STEP_SUMMARY"
