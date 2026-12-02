@@ -11,6 +11,7 @@ import { ingestVideo } from "./media";
 import { dropPreviews, previewPath, release, saveJob } from "./montage";
 import { profileOf, saveProfile, voiceOf } from "./profiles";
 import { tick } from "./scheduler";
+import { budgetBlock } from "./costs";
 
 /** Longest request Antoine can write on a post. */
 export const MAX_REVIEW_NOTE = 1000;
@@ -80,6 +81,8 @@ export function commentPost(post: Post, text: string): Post | string {
   const networks = NETWORK_ORDER.filter((n: Network) => accounts.some((a) => a.network === n));
   const media = post.mediaId ? getMedia(post.mediaId) : undefined;
   const project = projectOf(post);
+  const blocked = budgetBlock(project?.id);
+  if (blocked) return blocked;
   const noteId = crypto.randomUUID();
   const now = new Date().toISOString();
   const job: MontageJob = {
@@ -204,6 +207,8 @@ export function remakePost(post: Post, raw: unknown): Post | string {
   const subject = post.caption.trim() || media?.title || "";
   if (subject.length < REEL_VIDEO.minRequest) return "Le post n'a pas assez de texte pour que Claude le refasse : écris d'abord sa légende.";
   const project = projectOf(post);
+  const blocked = budgetBlock(project?.id);
+  if (blocked) return blocked;
   const now = new Date().toISOString();
   const base = { id: crypto.randomUUID(), projectId: project?.id, status: "queued" as const, forPost: post.id, rushIds: [], versions: [], createdAt: now, updatedAt: now };
   let job: MontageJob;

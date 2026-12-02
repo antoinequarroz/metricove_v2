@@ -4,6 +4,8 @@ import type { Post } from "@/lib/types";
 import { getPost, getSetting, listAccounts, listPosts, savePost, setSetting } from "./db";
 import { appUrl, mailLayout, mailReady, mailSettings, sendMail } from "./mailer";
 import { cloudable, listJobs, workerStatus } from "./montage";
+import { budgetsOf, costSummary } from "./costs";
+import { fmtChf } from "@/lib/costs";
 
 const ZONE = "Europe/Zurich";
 /** The Mac may be away this long, with work waiting, before Antoine hears about it. */
@@ -140,4 +142,45 @@ export function buildDigest(now = new Date()) {
     { label: "Ouvrir le calendrier", href: `${appUrl()}/calendar` },
   ];
   return { subject, ...mailLayout("Bonjour Antoine", blocks, buttons) };
+}
+
+type BudgetAlert = { month?: string; sent?: Record<string, number> };
+
+/**
+ * Budgets per project (METRI-79): one mail when a project passes 80 % of its budget of the month, one more at 100 %
+ * (new generations then wait, publishing goes on). Once per level, project and month.
+ */
+export async function budgetAlerts(now = new Date()) {
+  const s = mailSettings();
+  if (!s.alerts || !mailReady(s) || !Object.keys(budgetsOf()).length) return;
+  const summary = costSummary(now);
+  const state = getSetting<BudgetAlert>("alerts:budget") ?? {};
+  const sent = state.month === summary.month ? { ...state.sent } : {};
+  let changed = state.month !== summary.month;
+  for (const p of summary.projects) {
+    if (!p.id || !p.budget) continue;
+    const share = p.chf / p.budget;
+    const level = share >= 1 ? 100 : share >= 0.8 ? 80 : 0;
+    if (!level || (sent[p.id] ?? 0) >= level) continue;
+    const full = level === 100;
+    const mail = mailLayout(
+      full ? `Budget atteint : ${p.name}` : `${p.name} a utilisé ${Math.round(share * 100)} % de son budget`,
+      [
+        { lines: [`Ce mois : ${fmtChf(p.chf)} sur ${fmtChf(p.budget)}.`] },
+        {
+          lines: [
+            full
+              ? "Les nouvelles vidéos et générations de ce projet sont en pause jusqu'au mois prochain. Les posts déjà prévus se publient normalement."
+              : "À 100 %, les nouvelles vidéos et générations de ce projet se mettent en pause. Les publications continuent.",
+          ],
+        },
+      ],
+      [{ label: "Voir les coûts", href: `${appUrl()}/settings#couts` }],
+    );
+    if (await trySend("alerte de budget", full ? `Budget du mois atteint : ${p.name}` : `Budget à ${Math.round(share * 100)} % : ${p.name}`, mail)) {
+      sent[p.id] = level;
+      changed = true;
+    }
+  }
+  if (changed) setSetting("alerts:budget", { month: summary.month, sent });
 }

@@ -8,7 +8,7 @@ import type { MediaFile } from "./publishers/types";
 import { mimeOfFile } from "@/lib/formats";
 import type { Post } from "@/lib/types";
 import { nextRetry } from "@/lib/delivery";
-import { alertFailure, watchWorker, morningDigest } from "./alerts";
+import { alertFailure, budgetAlerts, watchWorker, morningDigest } from "./alerts";
 import { weeklyReport } from "./weekly-report";
 
 const g = globalThis as unknown as { __metricoveTimer?: NodeJS.Timeout; __metricoveBusy?: boolean; __metricoveAgain?: boolean };
@@ -33,6 +33,7 @@ export async function tick() {
     await watchWorker();
     await morningDigest();
     await weeklyReport();
+    await budgetAlerts();
   } catch (e) {
     console.error("[scheduler]", e);
   } finally {

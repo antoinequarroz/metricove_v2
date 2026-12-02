@@ -12,6 +12,7 @@ import { atLeast } from "@/lib/worker-version";
 import { MAX_FOCUS, MAX_PLAN_ITEMS, MAX_SOURCE_TEXT, MAX_SOURCES, PLAN_DAYS, PLAN_FORMATS, type PlanFormat, type SourceFile } from "@/lib/strategy";
 import { sourceFile } from "@/server/sources";
 import { listNotes } from "@/server/review-notes";
+import { budgetBlock } from "@/server/costs";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,13 @@ const styleOf = (projectId: string | undefined, raw: unknown) => {
   const id = projectId ? styleIdOf(projectId, raw) : DEFAULT_STYLE;
   return id === DEFAULT_STYLE ? undefined : id;
 };
+
+/** Saves a new job, unless the budget of its project for the month is spent (METRI-79): then nothing is asked of Claude. */
+function created(job: MontageJob) {
+  const blocked = budgetBlock(job.projectId);
+  if (blocked) return NextResponse.json({ error: blocked, budget: true }, { status: 402 });
+  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+}
 
 /** The jobs as the page sees them (scripts use it too): no code from Claude, a link in place of each drawing. */
 export function GET() {
@@ -137,7 +145,7 @@ export async function POST(req: Request) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
 
 function captionJob(b: Body) {
@@ -171,7 +179,7 @@ function captionJob(b: Body) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
 
 /** Asks the Mac for a feed cover in the project's style. */
@@ -202,7 +210,7 @@ function coverJob(b: Body) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
 
 /** Asks the Mac for a whole post from an idea: the text of each slide and the description. */
@@ -233,7 +241,7 @@ function postJob(b: Body) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
 
 /** The voice-over a page asks for: a known provider and a voice id or name. */
@@ -284,7 +292,7 @@ function motionJob(b: Body) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
 
 /**
@@ -350,7 +358,7 @@ function videoJob(b: Body) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
 
 /** Asks the Mac to read a digital strategy or a charte (documents, a website, a pasted text) for a project. */
@@ -396,7 +404,7 @@ function brandJob(b: Body) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
 
 const TZ = process.env.TZ || "Europe/Zurich";
@@ -438,7 +446,7 @@ function assetJob(b: Body) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
 
 /**
@@ -497,7 +505,7 @@ function styleJob(b: Body) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
 
 /** Asks the Mac for posts to plan over a period, from the digital strategy of the project. */
@@ -555,5 +563,5 @@ function planJob(b: Body) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
