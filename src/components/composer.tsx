@@ -16,6 +16,7 @@ import { ProjectMark } from "./projects";
 import type { Media, Network, Post, PostFormat, YouTubeOptions } from "@/lib/types";
 import { cn, duration, fmt, uid } from "@/lib/utils";
 import { CoverControl } from "./cover";
+import { PostHistory } from "./post-history";
 import { PostPreview } from "./previews";
 import { Segmented } from "./calendar";
 import { Avatar, Button, MediaThumb, SourceTag, StatusPill } from "./ui";
@@ -51,6 +52,8 @@ function ComposerForm() {
   const existing = posts.find((p) => p.id === postId);
   const retryPost = useStore((s) => s.retryPost);
   const locked = existing?.status === "published" || existing?.status === "publishing";
+  // Once a post has been sent, its history explains the result, so it goes at the top.
+  const sent = existing?.status === "published" || existing?.status === "publishing" || existing?.status === "failed";
   const [busy, setBusy] = useState(false);
 
   const initialDate = useMemo(() => {
@@ -371,6 +374,7 @@ function ComposerForm() {
                 <p className="mt-1 whitespace-pre-wrap text-ink-2">{readableError(existing.error)}</p>
               </div>
             )}
+            {existing && sent && <PostHistory post={existing} accounts={accounts} />}
 
           <fieldset disabled={locked} className="contents">
             <section>
@@ -730,6 +734,7 @@ function ComposerForm() {
               </div>
             )}
           </fieldset>
+          {existing && !sent && <PostHistory post={existing} accounts={accounts} />}
         </div>
 
         {/* Preview */}

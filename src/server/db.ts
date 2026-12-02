@@ -5,6 +5,7 @@ import path from "node:path";
 import { seedAccounts, seedMedia, seedPosts } from "@/lib/seed";
 import { mimeOfFile } from "@/lib/formats";
 import type { Account, AccountStats, Media, Post, PostStat, Project } from "@/lib/types";
+import { diffPost, type PostEvent } from "@/lib/post-history";
 
 export const DATA_DIR = path.resolve(process.env.DATA_DIR ?? "./data");
 
@@ -68,6 +69,17 @@ export function db() {
       primary key (account_id, day)
     );
     create index if not exists posts_due on posts (status, scheduled_at);
+    -- History of each post (METRI-61): created, validated, each try and the network's answer.
+    create table if not exists post_events (
+      id integer primary key autoincrement,
+      post_id text not null,
+      at text not null,
+      kind text not null,
+      account_id text,
+      text text not null,
+      detail text
+    );
+    create index if not exists post_events_post on post_events (post_id, id);
     create table if not exists projects (
       id text primary key,
       name text not null,
@@ -353,6 +365,17 @@ export function getPost(id: string): Post | undefined {
 }
 
 export function savePost(p: Post) {
+  const conn = db();
+  // The history is written with the post, from what changed since the saved version.
+  const before = conn.prepare("select * from posts where id = ?").get(p.id) as PostRow | undefined;
+  const events = diffPost(before && toPost(before), p);
+  conn.transaction(() => {
+    writePost(p);
+    addPostEvents(p.id, events);
+  })();
+}
+
+function writePost(p: Post) {
   db()
     .prepare(
       `insert into posts (id, account_ids, caption, media_id, media_ids, scheduled_at, status, origin, results, error, youtube, format, prepared_by, created_at, review, attempts, retry_at, alerted_at, updated_at)
@@ -385,6 +408,27 @@ export function savePost(p: Post) {
 
 export function deletePost(id: string) {
   db().prepare("delete from posts where id = ?").run(id);
+  db().prepare("delete from post_events where post_id = ?").run(id);
+}
+
+type PostEventRow = { at: string; kind: PostEvent["kind"]; account_id: string | null; text: string; detail: string | null };
+
+export function addPostEvents(postId: string, events: PostEvent[]) {
+  if (!events.length) return;
+  const put = db().prepare("insert into post_events (post_id, at, kind, account_id, text, detail) values (?, ?, ?, ?, ?, ?)");
+  // A network answer can be long (an HTML error page): 2000 characters are enough to understand it.
+  for (const e of events) put.run(postId, e.at, e.kind, e.accountId ?? null, e.text, e.detail?.slice(0, 2000) ?? null);
+}
+
+/** The history of a post, oldest first. */
+export function listPostEvents(postId: string): PostEvent[] {
+  return (db().prepare("select at, kind, account_id, text, detail from post_events where post_id = ? order by id").all(postId) as PostEventRow[]).map((r) => ({
+    at: r.at,
+    kind: r.kind,
+    accountId: r.account_id ?? undefined,
+    text: r.text,
+    detail: r.detail ?? undefined,
+  }));
 }
 
 /**
@@ -415,7 +459,11 @@ export function claimDuePosts(now = new Date()): Post[] {
 /** Posts stuck in "publishing" after a crash go back to the queue. */
 export function releaseStuckPosts(olderThanMinutes = 10) {
   const cutoff = new Date(Date.now() - olderThanMinutes * 60_000).toISOString();
+  const stuck = db().prepare("select id from posts where status = 'publishing' and updated_at < ?").all(cutoff) as { id: string }[];
+  if (!stuck.length) return;
   db().prepare("update posts set status = 'scheduled' where status = 'publishing' and updated_at < ?").run(cutoff);
+  const now = new Date().toISOString();
+  for (const { id } of stuck) addPostEvents(id, [{ at: now, kind: "requeued", text: `Envoi bloqué depuis plus de ${olderThanMinutes} min : remis dans la file` }]);
 }
 
 /* ---------- Statistics ---------- */
