@@ -28,8 +28,37 @@
   color-scheme: light;
 }
 
+/* Dark: chosen in Réglages → Apparence (data-theme on <html>), or the system's when « Auto ». */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]) *) {
+      @slot;
+    }
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0f0f0e;
+  --bg-2: #151513;
+  --surface: #1a1a18;
+  --surface-2: #222220;
+  --line: rgba(255, 252, 245, 0.07);
+  --line-strong: rgba(255, 252, 245, 0.14);
+  --ink: #f3f1ec;
+  --ink-2: #b2aea6;
+  --ink-3: #75726b;
+  --accent-soft: rgba(255, 90, 31, 0.16);
+  --review: #a08bff;
+  --review-soft: rgba(160, 139, 255, 0.16);
+  --shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+  --grain-opacity: 0.07;
+  color-scheme: dark;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #0f0f0e;
     --bg-2: #151513;
     --surface: #1a1a18;
@@ -48,15 +77,21 @@
   }
 }
 
-/* Light / dark variants of an image (the logo): only the one for the system theme shows. */
+/* Light / dark variants of an image (the logo): only the one for the current theme shows. */
 .theme-dark {
   display: none;
 }
+:root[data-theme="dark"] .theme-light {
+  display: none;
+}
+:root[data-theme="dark"] .theme-dark {
+  display: block;
+}
 @media (prefers-color-scheme: dark) {
-  .theme-light {
+  :root:not([data-theme="light"]) .theme-light {
     display: none;
   }
-  .theme-dark {
+  :root:not([data-theme="light"]) .theme-dark {
     display: block;
   }
 }
@@ -108,8 +143,12 @@ body::after {
   mix-blend-mode: multiply;
 }
 
+:root[data-theme="dark"] body::after {
+  mix-blend-mode: screen;
+  filter: invert(1);
+}
 @media (prefers-color-scheme: dark) {
-  body::after {
+  :root:not([data-theme="light"]) body::after {
     mix-blend-mode: screen;
     filter: invert(1);
   }

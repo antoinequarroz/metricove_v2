@@ -1,11 +1,13 @@
 "use client";
 
-import { Check, KeyRound, LogOut, RefreshCw } from "lucide-react";
+import { Check, KeyRound, LogOut, Monitor, Moon, RefreshCw, Sun } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { NetworkBadge } from "@/lib/networks";
+import { applyTheme, readTheme, type Theme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import { AccountsSection } from "./accounts";
 import { AudioSection, ModelSection } from "./audio-settings";
 import { CostSection } from "./cost-settings";
 import { MailSection } from "./mail-settings";
@@ -57,42 +59,167 @@ export function SettingsPage() {
   useEffect(() => {
     load();
   }, []);
+  // A link to a section (#comptes, #alertes…): the sections above it fill in after the page opens, so scroll again once they have.
+  useEffect(() => {
+    if (!overview) return;
+    const id = window.location.hash.slice(1);
+    const el = id ? document.getElementById(id) : null;
+    if (el) requestAnimationFrame(() => el.scrollIntoView({ block: "start" }));
+  }, [overview]);
 
   return (
     <>
       <header className="flex flex-wrap items-end gap-4 border-b border-line px-6 py-5 max-md:px-4">
         <div>
           <h1 className="font-display text-[30px] leading-none">Réglages</h1>
-          <p className="mt-1.5 text-[13px] text-ink-3">Metricove</p>
+          <p className="mt-1.5 text-[13px] text-ink-3">Ton accès, l&apos;apparence, les comptes, l&apos;IA, les alertes et le serveur.</p>
         </div>
       </header>
-      <div className="scroll-thin flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
-        <div className="mx-auto flex max-w-3xl flex-col gap-8">
-          {!overview && failed && (
-            <div className="flex items-center gap-3 rounded-xl border border-line bg-surface-2/60 px-4 py-3 text-[13px]">
-              <span className="size-2 shrink-0 rounded-full bg-warn" />
-              <p className="min-w-0 flex-1">Réglages illisibles : {failed}</p>
-              <Button size="sm" onClick={load}>
-                Réessayer
-              </Button>
-            </div>
-          )}
-          {overview && <PasswordSection overview={overview} onChanged={load} />}
-          <div id="styles" className="scroll-mt-4">
-            <Section delay={40} title="Styles" hint="Un profil par projet : mêmes couleurs, même signature et même ton à chaque carrousel, post photo ou texte écrit par Claude.">
-              <StyleProfiles />
-            </Section>
+      <div className="scroll-thin flex-1 overflow-y-auto px-6 py-5 max-md:px-4" id="reglages-scroll">
+        <div className="mx-auto grid max-w-5xl gap-8 lg:grid-cols-[180px_minmax(0,1fr)]">
+          <SettingsIndex />
+          <div className="flex min-w-0 flex-col gap-8">
+            {!overview && failed && (
+              <div className="flex items-center gap-3 rounded-xl border border-line bg-surface-2/60 px-4 py-3 text-[13px]">
+                <span className="size-2 shrink-0 rounded-full bg-warn" />
+                <p className="min-w-0 flex-1">Réglages illisibles : {failed}</p>
+                <Button size="sm" onClick={load}>
+                  Réessayer
+                </Button>
+              </div>
+            )}
+            <Group id="compte" title="Compte">
+              {overview ? <PasswordSection overview={overview} onChanged={load} /> : <p className="text-[13px] text-ink-3">Lecture…</p>}
+            </Group>
+            <Group id="apparence" title="Apparence">
+              <ThemeSection />
+            </Group>
+            <Group id="connexions" title="Comptes et connexions">
+              <AccountsSection delay={40} />
+              {overview?.publisher.name === "treg" && <FacebookSection />}
+            </Group>
+            <Group id="ia" title="IA et vidéos">
+              <ModelSection delay={40} />
+              <AudioSection delay={50} />
+              {overview && <PexelsSection on={!!overview.pexels} fromEnv={!!overview.pexelsFromEnv} onChanged={load} />}
+              <div id="styles" className="scroll-mt-4">
+                <Section title="Styles" hint="Les styles (charte, ton de Claude, motion des reels, musique) se règlent maintenant dans chaque projet.">
+                  <StyleProfiles />
+                </Section>
+              </div>
+            </Group>
+            <Group id="notifications" title="Alertes et coûts">
+              <MailSection delay={40} />
+              <CostSection delay={50} />
+            </Group>
+            <Group id="serveur" title="Serveur">
+              <InfoSection overview={overview} />
+            </Group>
           </div>
-          <MailSection delay={50} />
-          <AudioSection delay={60} />
-          <CostSection delay={70} />
-          <ModelSection delay={80} />
-          {overview && <PexelsSection on={!!overview.pexels} fromEnv={!!overview.pexelsFromEnv} onChanged={load} />}
-          {overview?.publisher.name === "treg" && <FacebookSection />}
-          <InfoSection overview={overview} />
         </div>
       </div>
     </>
+  );
+}
+
+const GROUPS = [
+  { id: "compte", label: "Compte" },
+  { id: "apparence", label: "Apparence" },
+  { id: "connexions", label: "Comptes et connexions" },
+  { id: "ia", label: "IA et vidéos" },
+  { id: "notifications", label: "Alertes et coûts" },
+  { id: "serveur", label: "Serveur" },
+];
+
+/** One group of settings, under a small title the index points to. */
+function Group({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
+  return (
+    <div id={id} className="flex scroll-mt-4 flex-col gap-6">
+      <h2 className="border-b border-line pb-2 text-[11.5px] font-semibold tracking-[0.06em] text-ink-3 uppercase">{title}</h2>
+      {children}
+    </div>
+  );
+}
+
+/** The list of groups on the left, the one being read highlighted. Hidden on narrow screens. */
+function SettingsIndex() {
+  const [current, setCurrent] = useState("compte");
+  useEffect(() => {
+    const root = document.getElementById("reglages-scroll");
+    if (!root) return;
+    const seen = new Map<string, boolean>();
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) seen.set(e.target.id, e.isIntersecting);
+        const first = GROUPS.find((g) => seen.get(g.id));
+        if (first) setCurrent(first.id);
+      },
+      { root, rootMargin: "0px 0px -60% 0px" },
+    );
+    for (const g of GROUPS) {
+      const el = document.getElementById(g.id);
+      if (el) io.observe(el);
+    }
+    return () => io.disconnect();
+  }, []);
+  return (
+    <nav aria-label="Sections des réglages" className="max-lg:hidden">
+      <ul className="sticky top-0 flex flex-col gap-0.5">
+        {GROUPS.map((g) => (
+          <li key={g.id}>
+            <a
+              href={`#${g.id}`}
+              aria-current={current === g.id ? "true" : undefined}
+              className={cn(
+                "block rounded-lg px-2.5 py-1.5 text-[13px] transition-colors duration-150",
+                current === g.id ? "bg-surface font-medium text-ink shadow-card" : "text-ink-3 hover:text-ink",
+              )}
+            >
+              {g.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+const THEMES: { key: Theme; label: string; hint: string; Icon: typeof Sun }[] = [
+  { key: "light", label: "Clair", hint: "Toujours clair", Icon: Sun },
+  { key: "dark", label: "Sombre", hint: "Toujours sombre", Icon: Moon },
+  { key: "auto", label: "Auto", hint: "Comme ton ordinateur", Icon: Monitor },
+];
+
+/** Réglages → Apparence: light, dark or the system's, remembered in this browser. */
+function ThemeSection() {
+  const [theme, setTheme] = useState<Theme>("auto");
+  useEffect(() => setTheme(readTheme()), []);
+  const pick = (t: Theme) => {
+    applyTheme(t);
+    setTheme(t);
+  };
+  return (
+    <Section title="Thème" hint="Le choix est gardé sur cet appareil.">
+      <div role="radiogroup" aria-label="Thème" className="grid grid-cols-3 gap-2 p-3">
+        {THEMES.map(({ key, label, hint, Icon }) => (
+          <button
+            key={key}
+            type="button"
+            role="radio"
+            aria-checked={theme === key}
+            onClick={() => pick(key)}
+            className={cn(
+              "press flex flex-col items-center gap-1.5 rounded-lg border px-3 py-3 text-center transition-colors duration-150",
+              theme === key ? "border-accent bg-accent-soft" : "border-line-strong hover:bg-surface-2",
+            )}
+          >
+            <Icon className={cn("size-5", theme === key ? "text-accent" : "text-ink-3")} />
+            <span className="text-[13.5px] font-medium">{label}</span>
+            <span className="text-[11.5px] text-ink-3 max-sm:hidden">{hint}</span>
+          </button>
+        ))}
+      </div>
+    </Section>
   );
 }
 
@@ -402,7 +529,7 @@ function InfoSection({ overview }: { overview: Overview | null }) {
       title="Serveur"
       hint={
         <>
-          Lu dans le fichier .env du serveur. Les comptes se gèrent dans <Link href="/accounts" className="font-medium text-accent">Comptes</Link>.
+          Lu dans le fichier .env du serveur. Les comptes se gèrent plus haut, dans <Link href="#comptes" className="font-medium text-accent">Comptes et connexions</Link>.
         </>
       }
     >
