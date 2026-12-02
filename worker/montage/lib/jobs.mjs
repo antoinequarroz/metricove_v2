@@ -437,11 +437,18 @@ export function buildEdl(job, cands, p, { settings = {}, captions = {}, tracks =
     return m;
   };
   const cuts = refs(p.cuts), hls = refs(p.highlights);
+  // Noms propres mal transcrits, corrigés par Claude : un seul mot, jamais une phrase réécrite.
+  const fix = {};
+  for (const f of p.fixes || []) {
+    const t = String(f.text || "").trim();
+    if (t && !/\s/.test(t) && t.length <= 40) (fix[f.id] ||= {})[f.word] = t;
+  }
   const emo = {};
   if (captions.on !== false && captions.emoji) for (const e of p.emojis || []) if (e.emoji) (emo[e.id] ||= {})[e.word] = String(e.emoji).slice(0, 8);
   const wordsOf = (c) => {
     const ws = c.words.map((w, i) => ({
       ...w,
+      ...(fix[c.id]?.[i] ? { w: fix[c.id][i] } : {}),
       ...(cuts[c.id]?.has(i) || FILLER.test(w.w) ? { cut: true } : {}),
       ...(hls[c.id]?.has(i) ? { hl: true } : {}),
       ...(emo[c.id]?.[i] ? { emoji: emo[c.id][i] } : {}),
@@ -449,15 +456,16 @@ export function buildEdl(job, cands, p, { settings = {}, captions = {}, tracks =
     if (ws.every((w) => w.cut)) ws.forEach((w) => delete w.cut); // une phrase n'est jamais vidée par les mots coupés
     return ws;
   };
+  const textOf = (c) => (fix[c.id] ? c.words.map((w, i) => fix[c.id][i] || w.w).join(" ") : c.text);
   const seen = new Set();
   const segments = [];
   for (const o of p.order || []) {
     const c = byId[o.id];
     if (!c || seen.has(o.id)) continue;
     seen.add(o.id);
-    segments.push({ id: c.id, rush: c.rush, in: c.in, out: c.out, text: c.text, kept: !!o.kept, ...(o.kept ? {} : { reason: o.reason || "coupé" }), words: wordsOf(c) });
+    segments.push({ id: c.id, rush: c.rush, in: c.in, out: c.out, text: textOf(c), kept: !!o.kept, ...(o.kept ? {} : { reason: o.reason || "coupé" }), words: wordsOf(c) });
   }
-  for (const c of cands) if (!seen.has(c.id)) segments.push({ id: c.id, rush: c.rush, in: c.in, out: c.out, text: c.text, kept: false, reason: "non retenu", words: wordsOf(c) });
+  for (const c of cands) if (!seen.has(c.id)) segments.push({ id: c.id, rush: c.rush, in: c.in, out: c.out, text: textOf(c), kept: false, reason: "non retenu", words: wordsOf(c) });
   const hooks = [...new Set([p.title?.text, ...(p.hooks || [])].map((h) => String(h || "").trim()).filter(Boolean))].slice(0, 3);
   const titleText = p.title === null ? "" : p.title?.text?.trim() || hooks[0] || "";
   const edl = {
