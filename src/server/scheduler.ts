@@ -9,6 +9,7 @@ import { mimeOfFile } from "@/lib/formats";
 import type { Post } from "@/lib/types";
 import { nextRetry } from "@/lib/delivery";
 import { alertFailure, watchWorker, morningDigest } from "./alerts";
+import { weeklyReport } from "./weekly-report";
 
 const g = globalThis as unknown as { __metricoveTimer?: NodeJS.Timeout; __metricoveBusy?: boolean; __metricoveAgain?: boolean };
 
@@ -28,9 +29,10 @@ export async function tick() {
       for (const post of claimDuePosts()) await publishOne(post);
     } while (g.__metricoveAgain);
     refreshStatsIfStale();
-    // Mails: the Mac gone for too long while work waits, and the summary of the morning.
+    // Mails: the Mac gone for too long while work waits, the summary of the morning, the report of the week (Monday).
     await watchWorker();
     await morningDigest();
+    await weeklyReport();
   } catch (e) {
     console.error("[scheduler]", e);
   } finally {

@@ -16,6 +16,8 @@ export type MailSettings = {
   to: string;
   /** The summary of the morning (8 h, Zurich). */
   morning: boolean;
+  /** The report of the week, Monday morning. */
+  weekly: boolean;
   /** A post that failed for good, the Mac gone with work waiting. */
   alerts: boolean;
 };
@@ -26,7 +28,7 @@ export type MailOverview = Omit<MailSettings, "pass"> & { hasPass: boolean; read
 const KEY = "mail";
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
-const DEFAULTS: MailSettings = { host: "", port: 587, secure: false, user: "", pass: "", from: "", to: "", morning: true, alerts: true };
+const DEFAULTS: MailSettings = { host: "", port: 587, secure: false, user: "", pass: "", from: "", to: "", morning: true, weekly: true, alerts: true };
 
 export function mailSettings(): MailSettings {
   return { ...DEFAULTS, ...(getSetting<Partial<MailSettings>>(KEY) ?? {}) };
@@ -67,6 +69,7 @@ export function saveMailSettings(b: Record<string, unknown>): MailOverview | str
     next.to = to;
   }
   if (typeof b.morning === "boolean") next.morning = b.morning;
+  if (typeof b.weekly === "boolean") next.weekly = b.weekly;
   if (typeof b.alerts === "boolean") next.alerts = b.alerts;
   setSetting(KEY, next);
   return mailOverview();
