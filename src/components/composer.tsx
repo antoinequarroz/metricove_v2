@@ -13,7 +13,7 @@ import { outcomeOf, readableError, summary, waitsInTikTok } from "@/lib/publish-
 import { NETWORK_ORDER, NETWORKS, NetworkBadge } from "@/lib/networks";
 import { useStore } from "@/lib/store";
 import { ProjectMark } from "./projects";
-import type { Media, Network, Post, PostFormat, YouTubeOptions } from "@/lib/types";
+import type { Account, Media, Network, Post, PostFormat, Project, YouTubeOptions } from "@/lib/types";
 import { cn, duration, fmt, uid } from "@/lib/utils";
 import { CoverControl } from "./cover";
 import { PostHistory } from "./post-history";
@@ -379,52 +379,14 @@ function ComposerForm() {
           <fieldset disabled={locked} className="contents">
             <section>
               <Label>Publier sur</Label>
-              {projects.length > 0 && (
-                <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                  <span className="mr-0.5 text-[12px] text-ink-3">Projet :</span>
-                  {projects.map((p) => {
-                    const ids = projectAccounts(p.id);
-                    const on = ids.length > 0 && ids.length === selected.length && ids.every((id) => selected.includes(id));
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        disabled={!ids.length}
-                        onClick={() => setSelected(ids)}
-                        title={ids.length ? `Sélectionner les ${ids.length} comptes de ${p.name}` : "Aucun compte connecté dans ce projet"}
-                        className={cn(
-                          "press flex items-center gap-1.5 rounded-lg border py-1 pr-2.5 pl-1 text-[12.5px] disabled:opacity-40",
-                          on ? "border-accent bg-accent-soft text-ink" : "border-line-strong bg-surface text-ink-2 hover:text-ink",
-                        )}
-                      >
-                        <ProjectMark project={p} size={20} />
-                        {p.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              <div className="flex flex-wrap gap-1.5">
-                {[...accounts].sort((x, y) => NETWORK_ORDER.indexOf(x.network) - NETWORK_ORDER.indexOf(y.network)).map((a) => {
-                  const on = selected.includes(a.id);
-                  return (
-                    <button
-                      key={a.id}
-                      type="button"
-                      disabled={!a.connected}
-                      onClick={() => toggle(a.id)}
-                      title={a.connected ? undefined : "Compte à reconnecter"}
-                      className={cn(
-                        "press flex items-center gap-2 rounded-full border py-1 pr-3 pl-1 text-[12.5px] disabled:opacity-40",
-                        on ? "border-accent bg-accent-soft text-ink" : "border-line-strong bg-surface text-ink-2 hover:text-ink",
-                      )}
-                    >
-                      <Avatar account={a} size={22} dim={!on} />
-                      <span className="max-w-[140px] truncate">@{a.handle}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <AccountPicker
+                accounts={accounts}
+                projects={projects}
+                activeProject={activeProject}
+                selected={selected}
+                onToggle={toggle}
+                onProject={(id) => setSelected(projectAccounts(id))}
+              />
             </section>
 
             {hasSocial && (
@@ -954,4 +916,111 @@ export function followPublish(id: string, retry = false) {
     setTimeout(step, 3000);
   };
   setTimeout(step, 2000);
+}
+
+/** How many projects « Publier sur » shows before « Voir plus ». */
+const PICKER_PROJECTS = 3;
+/** One project per row: its name on the left, its accounts wrapping on the right. */
+const rowClass = "grid grid-cols-[minmax(0,9.5rem)_minmax(0,1fr)] items-start gap-x-2 max-sm:grid-cols-1 max-sm:gap-y-1";
+
+/**
+ * « Publier sur »: the accounts grouped by project, the project being viewed first, then those already ticked.
+ * Clicking a project ticks exactly its accounts. Accounts in no project come last, under « Sans projet ».
+ */
+function AccountPicker({
+  accounts,
+  projects,
+  activeProject,
+  selected,
+  onToggle,
+  onProject,
+}: {
+  accounts: Account[];
+  projects: Project[];
+  activeProject: string;
+  selected: string[];
+  onToggle: (id: string) => void;
+  onProject: (id: string) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const byNetwork = (x: Account, y: Account) => NETWORK_ORDER.indexOf(x.network) - NETWORK_ORDER.indexOf(y.network) || x.handle.localeCompare(y.handle);
+  const chip = (a: Account) => {
+    const on = selected.includes(a.id);
+    return (
+      <button
+        key={a.id}
+        type="button"
+        disabled={!a.connected}
+        onClick={() => onToggle(a.id)}
+        aria-pressed={on}
+        title={a.connected ? `${NETWORKS[a.network].label} @${a.handle}` : "Compte à reconnecter"}
+        className={cn(
+          "press flex items-center gap-2 rounded-full border py-1 pr-3 pl-1 text-[12.5px] disabled:opacity-40",
+          on ? "border-accent bg-accent-soft text-ink" : "border-line-strong bg-surface text-ink-2 hover:text-ink",
+        )}
+      >
+        <Avatar account={a} size={22} dim={!on} />
+        <span className="max-w-[140px] truncate">@{a.handle}</span>
+      </button>
+    );
+  };
+
+  const groups = useMemo(() => {
+    const ids = new Set(accounts.map((a) => a.id));
+    const rows = projects
+      .map((p, i) => ({ project: p, i, accounts: accounts.filter((a) => p.accountIds.includes(a.id)).sort(byNetwork) }))
+      .filter((g) => g.accounts.length && g.project.accountIds.some((id) => ids.has(id)));
+    const rank = (g: (typeof rows)[number]) => (g.project.id === activeProject ? 0 : g.accounts.some((a) => selected.includes(a.id)) ? 1 : 2);
+    return rows.sort((a, b) => rank(a) - rank(b) || a.i - b.i);
+    // The order is set when the editor opens: ticking an account must not move the groups under the pointer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accounts, projects, activeProject]);
+  const loose = accounts.filter((a) => !projects.some((p) => p.accountIds.includes(a.id))).sort(byNetwork);
+
+  if (!groups.length) return <div className="flex flex-wrap gap-1.5">{[...accounts].sort(byNetwork).map(chip)}</div>;
+
+  // Never hide a project whose accounts are ticked. Four projects or fewer: all of them, « Voir plus » would save nothing.
+  const needed = groups.reduce((n, g, i) => (g.accounts.some((a) => selected.includes(a.id)) ? i + 1 : n), 0);
+  const fits = groups.length + (loose.length ? 1 : 0) <= PICKER_PROJECTS + 1;
+  const shown = all || fits ? groups : groups.slice(0, Math.max(PICKER_PROJECTS, needed));
+  const hidden = groups.length - shown.length + (loose.length && !(all || fits) ? 1 : 0);
+
+  return (
+    <div className="flex flex-col gap-2">
+      {shown.map(({ project: p, accounts: list }) => {
+        const usable = list.filter((a) => a.connected).map((a) => a.id);
+        const on = usable.length > 0 && usable.length === selected.length && usable.every((id) => selected.includes(id));
+        return (
+          <div key={p.id} className={rowClass}>
+            <button
+              type="button"
+              disabled={!usable.length}
+              onClick={() => onProject(p.id)}
+              aria-pressed={on}
+              title={usable.length ? `Publier sur les ${usable.length} comptes de ${p.name}, et seulement eux` : "Aucun compte connecté dans ce projet"}
+              className={cn(
+                "press flex min-w-0 items-center gap-1.5 justify-self-start rounded-lg border py-1 pr-2.5 pl-1 text-[12.5px] font-medium disabled:opacity-40",
+                on ? "border-accent bg-accent-soft text-ink" : "border-transparent text-ink-2 hover:border-line-strong hover:text-ink",
+              )}
+            >
+              <ProjectMark project={p} size={20} />
+              <span className="truncate">{p.name}</span>
+            </button>
+            <div className="flex flex-wrap gap-1.5">{list.map(chip)}</div>
+          </div>
+        );
+      })}
+      {(all || fits) && loose.length > 0 && (
+        <div className={rowClass}>
+          <span className="px-1 py-1.5 text-[12.5px] font-medium text-ink-3">Sans projet</span>
+          <div className="flex flex-wrap gap-1.5">{loose.map(chip)}</div>
+        </div>
+      )}
+      {(hidden > 0 || (all && !fits)) && (
+        <button type="button" onClick={() => setAll((v) => !v)} className="self-start rounded-md px-1 py-0.5 text-[12.5px] font-medium text-ink-3 hover:text-ink">
+          {all ? "Voir moins" : `Voir plus (${hidden} ${hidden > 1 ? "autres" : "autre"})`}
+        </button>
+      )}
+    </div>
+  );
 }
