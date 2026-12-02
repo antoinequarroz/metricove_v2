@@ -11,7 +11,7 @@
 #                                        revient à l'image d'avant ; --avec-base remet aussi la base sauvegardée
 #   deploy/deployer.sh etat              images en service et derniers déploiements
 #
-# Depuis le Mac : ssh antoine-vps ~/metricove-v2/deploy/deployer.sh
+# Depuis le Mac : ssh antoine-vps metricove-v2/deploy/deployer.sh
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -193,11 +193,12 @@ if command -v flock >/dev/null; then
   flock -n 9 || die "un autre déploiement est en cours"
 fi
 
-case "${1:-site}" in
-  site|worker) mettre_a_jour_depot; deployer "$1" "${2:-latest}" ;;
+CMD="${1:-site}"
+case "$CMD" in
+  site|worker) mettre_a_jour_depot; deployer "$CMD" "${2:-latest}" ;;
   tout) mettre_a_jour_depot; deployer site latest; deployer worker latest ;;
   rollback) rollback "${2:-site}" "${3:-}" ;;
   etat) etat ;;
   -h|--help|aide) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
-  *) die "commande inconnue : $1 (deploy/deployer.sh aide)" ;;
+  *) die "commande inconnue : $CMD (deploy/deployer.sh aide)" ;;
 esac
