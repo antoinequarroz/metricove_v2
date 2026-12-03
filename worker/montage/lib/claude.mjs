@@ -2,7 +2,7 @@
 // mots clés, emojis, musique ; textes de prompteur. Read reste permis : Claude lit les images des notes dessinées.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { run, log, sleep, fmtDelay, jobSignal, addUsage } from "./util.mjs";
-import { voiceRules } from "./voice.mjs";
+import { motionRules, voiceRules } from "./voice.mjs";
 
 const wordRefs = (description) => ({
   type: "array", description,
@@ -155,6 +155,9 @@ Ce sont des images du créateur ou des visuels qu'Antoine veut retrouver. La pol
   const project = job.voice?.tone || job.voice?.skill
     ? `\nPROFIL DU PROJET — à suivre pour ce que tu écris (accroches, carton de fin, notes) et ce que tu choisis (rythme, mots clés, emojis, musique, B-roll). Le brief, le retour et les notes d'Antoine passent avant ; les RÈGLES plus bas restent valables, et on ne monte toujours que ce qui a été dit :\n${voiceRules(job, "", { examples: false })}\n`
     : "";
+  // Le style motion du projet (METRI-28) : le rythme des coupes, des zooms et des cartons du montage.
+  const moves = motionRules(job);
+  const motionLine = moves ? `\nSTYLE MOTION DU PROJET (rythme des coupes, zooms, cartons et transitions ; le brief et le retour d'Antoine passent avant) :\n${moves}\n` : "";
   const prompt = `Tu es monteur vidéo pour les réseaux sociaux (Reels, TikTok, Shorts, LinkedIn). Tu montes à partir de la transcription.
 
 BRIEF
@@ -163,7 +166,7 @@ BRIEF
 - Accroche souhaitée : ${b.hook || "à proposer"}
 - Appel à l'action : ${b.cta || "à proposer si pertinent"}
 - Consignes : ${b.instructions || "—"}
-${job.script ? `\nTEXTE PRÉVU (prompteur) — sert à reconnaître les bonnes prises :\n${job.script}\n` : ""}${prev}${job.feedback ? `\nRETOUR D'ANTOINE SUR LA DERNIÈRE VERSION (prioritaire) : ${job.feedback}\n` : ""}${notes}${music}${brollTxt}${stageTxt}${looks}${project}
+${job.script ? `\nTEXTE PRÉVU (prompteur) — sert à reconnaître les bonnes prises :\n${job.script}\n` : ""}${prev}${job.feedback ? `\nRETOUR D'ANTOINE SUR LA DERNIÈRE VERSION (prioritaire) : ${job.feedback}\n` : ""}${notes}${music}${brollTxt}${stageTxt}${looks}${project}${motionLine}
 PHRASES DISPONIBLES (id | rush | temps | mots numérotés) :
 ${lines}
 

@@ -1,7 +1,8 @@
 import "server-only";
-import path from "node:path";
-import { claimDuePosts, DATA_DIR, getMediaRow, listAccounts, releaseStuckPosts, savePost } from "./db";
+import { claimDuePosts, getMediaRow, listAccounts, releaseStuckPosts, savePost } from "./db";
 import { scanInbox } from "./media";
+import { mediaRef, offloadMedia } from "./media-store";
+import { storeConfig } from "./object-store";
 import { refreshStatsIfStale } from "./stats";
 import { getPublisher } from "./publishers";
 import type { MediaFile } from "./publishers/types";
@@ -53,9 +54,9 @@ async function publishOne(post: Post) {
           kind: row.kind === "image" ? "image" : "video",
           duration: row.duration,
           aspect: row.aspect,
-          path: row.file ? path.join(DATA_DIR, "media", row.file) : undefined,
+          path: mediaRef(row.file),
           mime: mimeOfFile(row.file) ?? "video/mp4",
-          cover: row.cover ? path.join(DATA_DIR, "media", row.cover) : undefined,
+          cover: mediaRef(row.cover),
         }
       : undefined;
   };
@@ -98,5 +99,11 @@ export function startScheduler(intervalMs = 15_000) {
   if (g.__metricoveTimer) return;
   g.__metricoveTimer = setInterval(tick, intervalMs);
   setTimeout(tick, 2_000);
+  // New library files go to object storage when it is set (METRI-68). On a timer of its own: a big video takes a
+  // while to send, and a publication never waits for it. A failure leaves the file on the disk, tried again later.
+  if (storeConfig()) {
+    setInterval(() => void offloadMedia().catch((e) => console.error("[stockage]", e)), 30_000);
+    console.log("[stockage] stockage objet actif : les nouveaux fichiers de la bibliothèque y partent");
+  }
   console.log(`[scheduler] démarré (${getPublisher().label}, toutes les ${intervalMs / 1000}s)`);
 }

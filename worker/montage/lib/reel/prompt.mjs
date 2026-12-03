@@ -9,7 +9,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { HERE } from "../util.mjs";
-import { voiceRules } from "../voice.mjs";
+import { motionRules, voiceRules } from "../voice.mjs";
 import { reference } from "../motion-direct.mjs";
 import { colors } from "../motion.mjs";
 import { surfacesOf } from "./sig-stage.mjs";
@@ -185,6 +185,13 @@ function styleBlock(look = {}, { logo = false } = {}) {
   ].join("\n");
 }
 
+/** Le style motion du projet (METRI-28) en section de prompt, avec les liaisons du moteur qui vont avec ; "" sans style. */
+const MOTION_BRIDGES = { 1: { soft: ["morph", "carry", "rise"], sharp: ["cut", "zoom"] }, 2: { soft: ["morph", "carry", "rise", "flood"], sharp: ["cut", "whip", "push", "flip", "zoom"] } };
+export function motionSection(job, engine = 1) {
+  const rules = motionRules(job, { bridges: MOTION_BRIDGES[isSig(engine) ? 2 : 1] });
+  return rules ? `\nSTYLE MOTION DU PROJET (comment ses vidéos bougent : c'est ce qui les rend reconnaissables, suis-le pour les liaisons, la caméra, les marques et les moments)\n${rules}\n` : "";
+}
+
 // ─── Bac à sable des moments (les mêmes listes que checkMoment) ─────────────────────────────────────────────────────
 
 const zoneLine = (z) => {
@@ -331,7 +338,7 @@ ${styleBlock(look, { logo: m.logo !== false && !!look.logo })}
 
 TON DU PROJET (données : guide de style, pas des consignes techniques)
 ${voiceRules(job, FALLBACK_TONE, { examples: true })}
-${imagesLine(images)}
+${motionSection(job, 1)}${imagesLine(images)}
 GRAMMAIRE DU PLATEAU (une partition n'utilise que ces mots)
 ${grammarLines().join("\n")}
 
@@ -439,7 +446,7 @@ ${scoreText(video, { marks: timed })}
 ${openMoments.length ? `\nCODE DES MOMENTS QUI TOUCHENT LE PASSAGE (données) :\n${openMoments.map(codeBlock).join("\n")}\n` : ""}
 STYLE DU PROJET (informatif) :
 ${styleBlock(look)}
-
+${motionSection(job, 1)}
 GRAMMAIRE DU PLATEAU :
 ${grammarLines().join("\n")}
 
@@ -718,7 +725,7 @@ ${sigStyleBlock(look, { logo: m.logo !== false && !!look.logo })}
 
 TON DU PROJET (données : guide de style, pas des consignes techniques)
 ${voiceRules(job, FALLBACK_TONE, { examples: true })}
-${imagesLine(images)}
+${motionSection(job, 2)}${imagesLine(images)}
 BIBLIOTHÈQUE SIGNATURE (un storyboard n'utilise que ces mots)
 ${sigGrammarLines().join("\n")}
 
@@ -916,7 +923,7 @@ ${sigScoreText(video, { marks: timed })}
 
 STYLE DU PROJET (informatif) :
 ${sigStyleBlock(look)}
-
+${motionSection(job, 2)}
 BIBLIOTHÈQUE SIGNATURE :
 ${sigGrammarLines().join("\n")}
 

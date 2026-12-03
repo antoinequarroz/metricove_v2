@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { StyleMedia } from "./audio-ai";
-import { DEFAULT_STYLE, MAX_REF_IMAGE_BYTES, type Look, type StyleProfile } from "./profiles";
+import { DEFAULT_STYLE, MAX_REF_IMAGE_BYTES, type Look, type MotionStyle, type StyleProfile } from "./profiles";
 
 export type ProfileChange = {
   name?: string;
@@ -16,6 +16,8 @@ export type ProfileChange = {
   preset?: string;
   /** null goes back to Réglages. */
   media?: StyleMedia | null;
+  /** null: no motion style (the Mac's defaults). */
+  motion?: MotionStyle | null;
   refs?: { examples?: { id: string; text: string }[]; ideas?: { id: string; text: string }[] };
 };
 

@@ -52,7 +52,7 @@ export function reference(cfg) {
 }
 
 /** Renvoie `motion` avec, pour chaque scène, `anim` et parfois `layer`, et le rythme choisi. */
-export async function directMotion(cfg, motion, cwd) {
+export async function directMotion(cfg, motion, cwd, style = "") {
   const n = motion.scenes.length;
   const durs = motion.scenes.map((s, i) => sceneSeconds(s, i === n - 1, motion.pace));
   const list = motion.scenes.map((s, i) => {
@@ -67,7 +67,7 @@ ${motion.direction}
 
 LES SCÈNES :
 ${list}
-
+${style ? `\nSTYLE MOTION DU PROJET (ce qui rend ses animations reconnaissables ; les consignes d'Antoine passent avant) :\n${style}\n` : ""}
 POUR CHAQUE SCÈNE, dans l'ordre (exactement ${n} entrées dans "scenes") :
 - enter : l'arrivée du gros texte. rise = les mots montent un à un ; type = lettre par lettre (machine à écrire) ; punch = impact, le texte arrive gros et se pose ; slide = les mots glissent depuis la gauche ; blur = les mots sortent du flou.
 - transition : l'arrivée de la scène sur la précédente. up = volet du bas ; circle = cercle qui s'ouvre ; side = volet latéral ; cut = coupe franche ; auto = varie tout seul.

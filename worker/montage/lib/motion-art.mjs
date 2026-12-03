@@ -98,7 +98,7 @@ export async function writeArts(cfg, motion, ctx, cwd) {
   const prompt = `Tu es motion designer. Tu écris des scènes animées pour un reel vertical 1080 × 1920 px à 30 i/s, rendu par HyperFrames : une page HTML dont une timeline GSAP 3 (en pause) est parcourue image par image. Écris le code des scènes ci-dessous en suivant la consigne d'animation de chacune.
 
 ${artRules(ctx)}
-
+${ctx.style ? `\nSTYLE MOTION DU PROJET (ce qui rend ses animations reconnaissables ; la consigne d'Antoine passe avant) :\n${ctx.style}\n` : ""}
 ${motion.direction ? `CONSIGNE GÉNÉRALE D'ANTOINE POUR TOUT LE REEL (à respecter aussi, la consigne de la scène passe avant) : ${motion.direction}\n\n` : ""}${motion.scenes.map((s, i) => (s.anim ? brief(s, i, ctx) : "")).filter(Boolean).join("\n\n")}
 
 Réponds uniquement avec le JSON demandé : une entrée par scène ci-dessus, avec son "index".`;

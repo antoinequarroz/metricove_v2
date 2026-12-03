@@ -2,7 +2,7 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_CAPTIONS, type CaptionStyle } from "@/lib/montage";
-import { cleanLook, cleanRefs, DEFAULT_STYLE, emptyRefs, MAX_NOTES, MAX_REF_IMAGE_BYTES, MAX_REF_IMAGES, MAX_SKILL, MAX_STYLE_NAME, MAX_STYLES, MAX_TONE, noteLines, PRESETS, presetFor, type ProfileRefs, sameLook, STYLE_ID, starterProfile, type StyleProfile, type VideoLook } from "@/lib/profiles";
+import { cleanLook, cleanMotionStyle, cleanRefs, DEFAULT_STYLE, emptyRefs, MAX_NOTES, MAX_REF_IMAGE_BYTES, MAX_REF_IMAGES, MAX_SKILL, MAX_STYLE_NAME, MAX_STYLES, MAX_TONE, noteLines, PRESETS, presetFor, presetOf, type MotionStyle, type ProfileRefs, sameLook, STYLE_ID, starterProfile, type StyleProfile, type VideoLook } from "@/lib/profiles";
 import { cleanMedia, type StyleMedia } from "@/lib/audio-ai";
 import { MAX_STRATEGY } from "@/lib/strategy";
 import type { Project } from "@/lib/types";
@@ -60,6 +60,8 @@ export function profileOf(project: Project, styleId?: string): StyleProfile {
     ...strategySource,
     refs: storedRefs(saved.refs),
     ...(cleanMedia(saved.media) ? { media: cleanMedia(saved.media) } : {}),
+    // A style saved before the motion style existed moves like its starter style; `{}` is "none" chosen by hand.
+    motion: saved.motion === undefined ? { ...presetOf(PRESETS.some((p) => p.id === saved.preset) ? saved.preset : starter.preset).motion } : (cleanMotionStyle(saved.motion) ?? {}),
     saved: true,
   };
 }
@@ -117,6 +119,8 @@ export function saveProfile(project: Project, raw: unknown, styleId?: string): S
     refs: r.refs === undefined ? current.refs : cleanRefs(r.refs, current.refs),
     // `media: null` goes back to Réglages; left out, it stays as it is.
     ...((m) => (m ? { media: m } : {}))(r.media === undefined ? current.media : cleanMedia(r.media)),
+    // `motion: null` (or nothing valid) clears it: kept as {} so the starter style's motion does not come back.
+    motion: r.motion === undefined ? current.motion : (cleanMotionStyle(r.motion) ?? {}),
     // Saving the tone or a skill alone does not make the starter look a choice.
     lookSet: !!current.lookSet || !sameLook(look, current.look),
     saved: true,
@@ -340,4 +344,11 @@ export function voiceOf(projectId: string | undefined, styleId?: string): Voice 
 export function mediaOf(projectId: string | undefined, styleId?: string): StyleMedia | undefined {
   const project = projectId ? listProjects().find((p) => p.id === projectId) : undefined;
   return project ? profileOf(project, styleId).media : undefined;
+}
+
+/** How the animations of a job's style move (METRI-28), or undefined when the style has none. */
+export function motionStyleOf(projectId: string | undefined, styleId?: string): MotionStyle | undefined {
+  const project = projectId ? listProjects().find((p) => p.id === projectId) : undefined;
+  const m = project ? profileOf(project, styleId).motion : undefined;
+  return m && Object.keys(m).length ? m : undefined;
 }

@@ -67,6 +67,46 @@ export type VideoLook = {
   card?: string;
 };
 
+/**
+ * How the animations of a style move (METRI-28): animated reels, motion design, HyperFrames scenes and the rhythm of
+ * the edits. With the look and the tone, it is what makes two projects' reels on the same subject recognisable.
+ */
+export type MotionStyle = {
+  /** Calm: slow, airy moves (and a calm pace when the Studio leaves it on Auto). Punchy: quick, sharp (a fast pace). */
+  energy?: "calm" | "normal" | "punchy";
+  /** Soft: fades and morphs, no hard cuts. Sharp: cuts, wipes and quick zooms on the beat. */
+  transitions?: "soft" | "mixed" | "sharp";
+  /** In Antoine's words: the shapes, effects and gestures that belong to the project. */
+  brief?: string;
+};
+export const MAX_MOTION_BRIEF = 600;
+export const MOTION_ENERGIES = [
+  { value: "calm", label: "Calme" },
+  { value: "normal", label: "Équilibrée" },
+  { value: "punchy", label: "Punchy" },
+] as const;
+export const MOTION_TRANSITIONS = [
+  { value: "soft", label: "Douces" },
+  { value: "mixed", label: "Variées" },
+  { value: "sharp", label: "Nettes" },
+] as const;
+
+/** A motion style sent by a browser: what is not valid is dropped. `undefined` when nothing is left. */
+export function cleanMotionStyle(raw: unknown): MotionStyle | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  const brief = typeof r.brief === "string" ? r.brief.replace(/\s+/g, " ").trim().slice(0, MAX_MOTION_BRIEF) : "";
+  const m: MotionStyle = {
+    ...(MOTION_ENERGIES.some((e) => e.value === r.energy) ? { energy: r.energy as MotionStyle["energy"] } : {}),
+    ...(MOTION_TRANSITIONS.some((t) => t.value === r.transitions) ? { transitions: r.transitions as MotionStyle["transitions"] } : {}),
+    ...(brief ? { brief } : {}),
+  };
+  return Object.keys(m).length ? m : undefined;
+}
+
+export const sameMotion = (a: MotionStyle | undefined, b: MotionStyle | undefined) =>
+  (a?.energy ?? "") === (b?.energy ?? "") && (a?.transitions ?? "") === (b?.transitions ?? "") && (a?.brief ?? "").trim() === (b?.brief ?? "").trim();
+
 export const VIDEO_FONT = /^[A-Za-z0-9 ]{2,40}$/;
 export const VIDEO_HOOKS = [
   { value: "band", label: "Bandeau couleur" },
@@ -98,6 +138,8 @@ export type StyleProfile = {
   refs: ProfileRefs;
   /** Voice, music and Claude of the videos made with this style (left out: those of Réglages). */
   media?: StyleMedia;
+  /** How its animations move (left out: no motion style, the Mac's defaults). */
+  motion?: MotionStyle;
   /** True once Antoine chose the look himself (it differs from the starter style): only then it dresses the videos. */
   lookSet?: boolean;
   /** False while the project still uses its starter style untouched. */
@@ -170,7 +212,7 @@ export const MAX_SKILL = 300;
 /** A logo is kept small (the browser shrinks it before sending). */
 export const MAX_LOGO = 400_000;
 
-export const PRESETS: { id: PresetId; label: string; hint: string; look: Look; tone: string }[] = [
+export const PRESETS: { id: PresetId; label: string; hint: string; look: Look; tone: string; motion: MotionStyle }[] = [
   {
     id: "antoine",
     label: "AntoineQuarroz",
@@ -179,6 +221,7 @@ export const PRESETS: { id: PresetId; label: string; hint: string; look: Look; t
     tone: `Antoine parle de développement et d'IA (outils, automatisation, retours d'expérience).
 Ton direct, concret, à la première personne, sans jargon inutile.
 Sur LinkedIn : une accroche forte en première ligne, des paragraphes courts, une question ou un appel à l'action à la fin.`,
+    motion: { energy: "punchy", transitions: "sharp", brief: "Tech et précis : lignes fines, curseur qui tape le texte, chiffres qui défilent, éléments d'interface qui s'assemblent. Accélérations courtes et nettes, coupes sur le temps, jamais de rebond ni d'effet mignon." },
   },
   {
     id: "livrematch",
@@ -206,6 +249,7 @@ Sur LinkedIn : une accroche forte en première ligne, des paragraphes courts, un
 Tutoiement, ton chaleureux et accrocheur.
 Ni prix, ni note, ni Amazon. Aucun spoiler au-delà de la 4e de couverture.
 Invitation au quiz sur livrematch.fr dans la description.`,
+    motion: { energy: "calm", transitions: "soft", brief: "Chaleureux et éditorial, comme un carnet de lecture : pages qui tournent, cartes de livres qui glissent et se posent, soulignements corail tracés à la main, papier et soleil jaune. Entrées douces qui respirent, un léger rebond permis sur le moment fort." },
   },
   {
     id: "carnadzons",
@@ -215,6 +259,7 @@ Invitation au quiz sur livrematch.fr dans la description.`,
     tone: `Carnadzons : ton festif, chaleureux et convivial, à la première personne du pluriel (nous).
 Phrases courtes, énergie, humour léger.
 Ne jamais inventer une date, un lieu ou un programme : uniquement ce qui est donné.`,
+    motion: { energy: "punchy", transitions: "mixed", brief: "Festif : confettis, tampons qui claquent, mots qui rebondissent, couleurs vives qui remplissent l'écran. Beaucoup d'énergie, de l'humour dans les gestes." },
   },
 ];
 
@@ -229,7 +274,7 @@ export function presetFor(projectName: string): PresetId {
 
 export const starterProfile = (preset: PresetId, handle = ""): StyleProfile => {
   const p = presetOf(preset);
-  return { id: DEFAULT_STYLE, name: "Principal", notes: "", preset: p.id, look: { ...p.look, handle }, tone: p.tone, skill: "", strategy: "", refs: emptyRefs(), saved: false };
+  return { id: DEFAULT_STYLE, name: "Principal", notes: "", preset: p.id, look: { ...p.look, handle }, tone: p.tone, skill: "", strategy: "", refs: emptyRefs(), motion: { ...p.motion }, saved: false };
 };
 
 const LOOK_KEYS = ["theme", "accent", "font", "grid", "pill", "halo", "align", "valign", "grain", "numbers", "handle", "logo"] as const;
