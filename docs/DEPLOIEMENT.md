@@ -152,6 +152,9 @@ Ce qui se passe ensuite :
 - La page, le Mac et les réseaux (treg) téléchargent alors directement depuis le bucket, par des liens signés qui expirent (1 h pour la page, 24 h pour les réseaux). Les vidéos ne passent plus par le VPS.
 - Si un envoi échoue, le fichier reste sur le disque et sert depuis là. Il repart au passage suivant.
 - Supprimer un média de la bibliothèque le supprime aussi du bucket.
+- Les **rushes** filmés dans le Studio ou envoyés du téléphone y partent aussi en attendant le Mac, qui les télécharge depuis le bucket. Il les supprime du bucket une fois rangés.
+- Le **worker** (0.30.0 et plus, cloud ou Mac) envoie ses vidéos directement au bucket, par un lien signé : elles ne passent plus par le disque du VPS. Une vidéo de la bibliothèque y reste telle quelle. Un aperçu de version est ramené sur le serveur. Si l'envoi direct échoue, le worker repasse par le serveur, comme avant.
+- Le bucket doit accepter les envois du worker : rien à régler de plus chez Infomaniak, Exoscale ou R2 (pas de CORS, ce n'est pas le navigateur qui envoie).
 - Ne retire pas les variables S3_* une fois des fichiers envoyés : le serveur ne saurait plus les lire.
 
 ## Machines de rendu (METRI-69)

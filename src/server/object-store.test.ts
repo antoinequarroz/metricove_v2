@@ -5,7 +5,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { deleteObject, objectSize, presign, putFile, readObject, storeConfig, type StoreConfig } from "./object-store.ts";
+import { deleteObject, downloadTo, objectSize, presign, putFile, readObject, readRange, storeConfig, type StoreConfig } from "./object-store.ts";
 
 test("signature V4 : l'exemple officiel d'AWS (URL présignée GET)", () => {
   const cfg: StoreConfig = { endpoint: "https://s3.amazonaws.com", region: "us-east-1", bucket: "examplebucket", accessKeyId: "AKIAIOSFODNN7EXAMPLE", secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", pathStyle: false, prefix: "" };
@@ -50,6 +50,11 @@ test("envoi, taille, lecture et suppression contre un faux S3", async () => {
     const obj = objects.get(key);
     if (req.method === "DELETE") return objects.delete(key), res.writeHead(204).end();
     if (!obj) return res.writeHead(404).end("<Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message></Error>");
+    const range = req.headers.range?.match(/^bytes=(\d+)-(\d+)$/);
+    if (range && req.method === "GET") {
+      const part = obj.subarray(Number(range[1]), Number(range[2]) + 1);
+      return res.writeHead(206, { "content-length": part.length }).end(part);
+    }
     res.writeHead(200, { "content-length": obj.length });
     res.end(req.method === "HEAD" ? undefined : obj);
   });
@@ -63,6 +68,13 @@ test("envoi, taille, lecture et suppression contre un faux S3", async () => {
     await putFile(cfg, "media/v.mp4", file, "video/mp4");
     assert.equal(await objectSize(cfg, "media/v.mp4"), 300_000);
     assert.equal((await readObject(cfg, "media/v.mp4")).length, 300_000);
+    // A Range read (an MP4's header) and a streamed download (a direct upload brought to the disk).
+    fs.writeFileSync(file, Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 256)));
+    await putFile(cfg, "media/r.mp4", file, "video/mp4");
+    assert.deepEqual([...(await readRange(cfg, "media/r.mp4", 10, 4))], [10, 11, 12, 13]);
+    await downloadTo(cfg, "media/r.mp4", path.join(dir, "copie.mp4"));
+    assert.ok(fs.readFileSync(path.join(dir, "copie.mp4")).equals(fs.readFileSync(file)));
+    await deleteObject(cfg, "media/r.mp4");
     await deleteObject(cfg, "media/v.mp4");
     assert.equal(await objectSize(cfg, "media/v.mp4"), undefined);
     await deleteObject(cfg, "media/v.mp4");

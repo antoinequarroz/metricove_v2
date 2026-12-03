@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isVideoJob } from "@/lib/montage";
-import { cleanBroll, cleanReel, dropUpload, getJob, moveInto, pageJob, previewPath, release, staleWrite, workerKind, takeUpload, UploadError } from "@/server/montage";
+import { cleanBroll, cleanReel, dropUpload, getJob, materializeUpload, moveInto, pageJob, previewPath, release, staleWrite, workerKind, takeUpload, UploadError } from "@/server/montage";
 import { streamFile } from "@/server/stream";
 
 type Ctx = { params: Promise<{ id: string; n: string }> };
@@ -20,6 +20,13 @@ export async function POST(req: Request, { params }: Ctx) {
   // The body first, the job after: from here on everything is synchronous, so a stop, a cancel or a DELETE that arrived
   // while the body was coming in is seen, and a deleted job is never saved back.
   const b = ((await req.json().catch(() => null)) ?? {}) as { upload?: string; broll?: unknown; reel?: unknown; notes?: unknown; run?: unknown };
+  // A direct upload (METRI-68) comes from the bucket to the disk before the job is read: what follows stays synchronous.
+  try {
+    await materializeUpload(b.upload);
+  } catch (e) {
+    dropUpload(b.upload);
+    return NextResponse.json({ error: (e as Error).message }, { status: e instanceof UploadError ? e.status : 500 });
+  }
   const job = getJob(id);
   const v = job?.versions.find((x) => x.n === Number(n));
   if (!job || !v) {

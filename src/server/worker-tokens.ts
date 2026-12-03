@@ -153,6 +153,7 @@ const WORKER_ROUTES: [string, RegExp][] = [
   ["GET", /^\/api\/projects$/],
   ["POST", /^\/api\/uploads$/],
   ["PUT", /^\/api\/uploads\/[\w-]+$/],
+  ["POST", /^\/api\/uploads\/[\w-]+$/],
 ];
 
 export const isWorkerRoute = (method: string, pathname: string) => WORKER_ROUTES.some(([m, re]) => (m === method || (m === "GET" && method === "HEAD")) && re.test(pathname));
