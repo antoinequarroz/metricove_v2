@@ -4,7 +4,7 @@ import { Check, Compass, ImagePlus, Lightbulb, Loader2, Palette, Plus, Save, Spa
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { type Look, MAX_EXAMPLE, MAX_EXAMPLES, MAX_IDEA, MAX_IDEAS, MAX_NOTES, MAX_REF_IMAGES, MAX_SKILL, MAX_STYLE_NAME, MAX_TONE, noteLines, PRESETS, presetOf, sameLook, sameTexts, type StyleProfile } from "@/lib/profiles";
+import { type Look, MAX_EXAMPLE, MAX_EXAMPLES, MAX_IDEA, MAX_IDEAS, MAX_NOTES, MAX_REF_IMAGES, MAX_SKILL, MAX_STYLE_NAME, MAX_TONE, type MotionStyle, noteLines, PRESETS, presetOf, sameLook, sameMotion, sameTexts, type StyleProfile } from "@/lib/profiles";
 import { useStore } from "@/lib/store";
 import type { Project } from "@/lib/types";
 import { useProfiles } from "@/lib/use-profiles";
@@ -16,6 +16,7 @@ import { JobProgress, OldWorkerNote, SourcePicker, startReading, useProjectJob, 
 import { Button } from "./ui";
 import { VideoLookControls } from "./video-look";
 import { sameMedia, StyleMediaFields } from "./style-media";
+import { StyleMotionFields } from "./style-motion";
 import type { StyleMedia } from "@/lib/audio-ai";
 
 /** Réglages → Styles: the styles now live in each project (Projets → a project → Style et charte). */
@@ -37,8 +38,8 @@ export function StyleProfiles() {
 }
 
 type Texts = { id: string; text: string }[];
-type Draft = { name: string; notes: string; preset: StyleProfile["preset"]; look: Look; tone: string; skill: string; examples: Texts; ideas: Texts; media?: StyleMedia };
-const draftOf = (p: StyleProfile): Draft => ({ name: p.name, notes: p.notes, preset: p.preset, look: p.look, tone: p.tone, skill: p.skill, examples: p.refs.examples, ideas: p.refs.ideas, media: p.media });
+type Draft = { name: string; notes: string; preset: StyleProfile["preset"]; look: Look; tone: string; skill: string; examples: Texts; ideas: Texts; media?: StyleMedia; motion?: MotionStyle };
+const draftOf = (p: StyleProfile): Draft => ({ name: p.name, notes: p.notes, preset: p.preset, look: p.look, tone: p.tone, skill: p.skill, examples: p.refs.examples, ideas: p.refs.ideas, media: p.media, motion: p.motion });
 const edited = (d: Draft, p: StyleProfile) =>
   d.name.trim() !== p.name ||
   d.notes.trim() !== p.notes.trim() ||
@@ -47,7 +48,8 @@ const edited = (d: Draft, p: StyleProfile) =>
   d.skill.trim() !== p.skill ||
   !sameTexts(d.examples, p.refs.examples) ||
   !sameTexts(d.ideas, p.refs.ideas) ||
-  !sameMedia(d.media, p.media);
+  !sameMedia(d.media, p.media) ||
+  !sameMotion(d.motion, p.motion);
 
 /** Everything a style holds, to change it: name, notes, look, tone, skill, references. */
 export function StyleEditor({ project, profile, fonts, hooks, actions }: { project: Project; profile: StyleProfile; fonts: Fonts | null; hooks: ReturnType<typeof useProfiles>; actions?: React.ReactNode }) {
@@ -79,7 +81,7 @@ export function StyleEditor({ project, profile, fonts, hooks, actions }: { proje
     try {
       const saved = await save(
         project.id,
-        { name: draft.name, notes: draft.notes, preset: draft.preset, look: { ...draft.look, logo: draft.look.logo ?? "", video: draft.look.video ?? null }, tone: draft.tone, skill: draft.skill, media: draft.media && Object.keys(draft.media).length ? draft.media : null, refs: { examples: draft.examples, ideas: draft.ideas } },
+        { name: draft.name, notes: draft.notes, preset: draft.preset, look: { ...draft.look, logo: draft.look.logo ?? "", video: draft.look.video ?? null }, tone: draft.tone, skill: draft.skill, media: draft.media && Object.keys(draft.media).length ? draft.media : null, motion: draft.motion && Object.keys(draft.motion).length ? draft.motion : null, refs: { examples: draft.examples, ideas: draft.ideas } },
         profile.id,
       );
       setDraft(draftOf(saved));
@@ -92,7 +94,7 @@ export function StyleEditor({ project, profile, fonts, hooks, actions }: { proje
   };
   const useStarter = () => {
     const p = presetOf(starter);
-    setDraft((d) => ({ ...d, preset: p.id, look: { ...p.look, handle: d.look.handle, logo: d.look.logo }, tone: p.tone }));
+    setDraft((d) => ({ ...d, preset: p.id, look: { ...p.look, handle: d.look.handle, logo: d.look.logo }, tone: p.tone, motion: { ...p.motion } }));
   };
 
   const rules = noteLines(draft.notes).length;
@@ -147,6 +149,7 @@ export function StyleEditor({ project, profile, fonts, hooks, actions }: { proje
               />
               <span className="text-[11.5px] text-ink-3">Le dossier d&apos;un skill sur ton Mac. Claude lit son fichier SKILL.md avant d&apos;écrire pour ce projet.</span>
             </Field>
+            <StyleMotionFields value={draft.motion} onChange={(motion) => setDraft((d) => ({ ...d, motion }))} />
             <StyleMediaFields value={draft.media} onChange={(media) => setDraft((d) => ({ ...d, media }))} />
             <References project={project} profile={profile} draft={draft} setDraft={setDraft} hooks={hooks} />
             <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">

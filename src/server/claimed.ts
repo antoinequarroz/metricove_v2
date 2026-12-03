@@ -5,7 +5,7 @@ import { isVideoJob, type MontageJob } from "@/lib/montage";
 import { getStyle, listRushes } from "@/server/montage";
 import { assetsFor } from "@/server/library";
 import { audioPrefs } from "@/server/audio-ai";
-import { captionsOf, mediaOf, profileOf, themeOf, voiceOf } from "@/server/profiles";
+import { captionsOf, mediaOf, motionStyleOf, profileOf, themeOf, voiceOf } from "@/server/profiles";
 
 /** What a worker gets with a job it has just claimed (the Mac or the cloud): the job, what to do, its rushes, its media. */
 export function claimedResponse(claimed: MontageJob) {
@@ -34,7 +34,9 @@ export function claimedResponse(claimed: MontageJob) {
   const effort = claimed.effort || chosen?.claudeEffort || audioPrefs().claudeEffort || undefined;
   // Who composes the music of the video and in what style (worker 0.21.0 sends both with its music request).
   const music = chosen?.musicProvider || chosen?.musicStyle ? { music: { ...(chosen.musicProvider ? { provider: chosen.musicProvider } : {}), ...(chosen.musicStyle ? { style: chosen.musicStyle } : {}) } } : {};
-  const job = { ...claimed, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...music, ...(voice ? { voice: video ? voice : { tone: voice.tone, skill: voice.skill, ...(claimed.kind === "montage" && voice.images ? { images: voice.images } : {}) } } : {}), ...(theme ? { theme } : {}), ...(style ? { style } : {}), ...(assets ? { assets } : {}) };
+  // How the style's animations move (METRI-28): reels, motion design and the rhythm of edits (worker 0.27.0 uses it).
+  const motionStyle = claimed.kind === "motion" || claimed.kind === "montage" ? motionStyleOf(claimed.projectId, claimed.styleId) : undefined;
+  const job = { ...claimed, ...(model ? { model } : {}), ...(motionStyle ? { motionStyle } : {}), ...(effort ? { effort } : {}), ...music, ...(voice ? { voice: video ? voice : { tone: voice.tone, skill: voice.skill, ...(claimed.kind === "montage" && voice.images ? { images: voice.images } : {}) } } : {}), ...(theme ? { theme } : {}), ...(style ? { style } : {}), ...(assets ? { assets } : {}) };
   const rushes = listRushes()
     .filter((r) => job.rushIds.includes(r.id))
     .map((r) => ({ ...r, thumb: undefined, url: r.origin === "upload" ? `/api/montage/rushes/${r.id}/file` : undefined }));

@@ -194,6 +194,22 @@ Envoyées avec une demande de nouvelle version : `{ id, version, t, text, image?
 (flèches, cadres, traits). Le worker écrit chaque image dans le dossier de travail et demande à Claude de la lire
 (outil Read) avec le texte : c'est une demande précise sur ce passage. Les marks sont remplacées à chaque demande.
 
+### Style motion du projet (`job.motionStyle`, METRI-28, worker 0.27.0)
+
+Chaque style d'un projet a un style motion (Projets → un projet → Style et charte → « Style motion ») :
+`motion = { energy?: "calm" | "normal" | "punchy", transitions?: "soft" | "mixed" | "sharp", brief?: string ≤ 600 }`.
+Un style enregistré avant METRI-28 reprend celui de son style de départ (LivreMatch : calme, douces, carnet de
+lecture ; AntoineQuarroz : punchy, nettes, tech ; Carnadzons : punchy, variées, festif) ; `{}` = aucun, choisi à la main.
+`PUT /api/profiles/:projectId` `{ motion }` (`null` = aucun).
+
+Les tâches `motion` (reel animé et animation de carrousel) et `montage` le reçoivent au moment où le Mac les prend
+(`claimedResponse`), comme `voice` : `job.motionStyle`. Le worker (`lib/voice.mjs`, `motionRules`) l'écrit dans les
+prompts : partition et retouche du reel (engines 1 et 2, avec les liaisons du moteur qui vont avec : douces = morph,
+carry, rise, flood ; nettes = cut, whip, push, flip, zoom), direction des animations et scènes libres du carrousel,
+montage face cam (rythme des coupes et des cartons). L'énergie donne aussi le rythme quand le Studio le laisse sur
+« Auto » : calme → `calm`, punchy → `fast` (`withStylePace`, et `makeMotion` pour un carrousel). Sans style motion,
+les prompts restent identiques à l'octet. Un worker plus ancien l'ignore.
+
 ### Style du projet
 
 `GET|PUT /api/montage/styles/:projectId` (corps = `captions`). Un nouveau montage d'un projet reçoit `job.style`
@@ -357,7 +373,7 @@ type ReelVideo = {
   seed: number;              // uint32 : hachage de job.id (job.id + n à une régénération), fixe ensuite
   tools?: { worker?: string; hyperframes?: string };
   captions?: { on: boolean; look?: "karaoke" | "pop" | "simple" };  // sous-titres de la voix off (METRI-18, worker 0.26.0)
-  voiceOver?, motionStyle?   // voix off (worker 0.20.0) ; motionStyle réservé (METRI-27/28)
+  voiceOver?, motionStyle?   // voix off (worker 0.20.0) ; motionStyle (texte) réservé, distinct de job.motionStyle (METRI-28)
 };
 type ReelBeat = {            // un repère de la vidéo : une idée
   id: string;                // /^[a-z][a-z0-9-]{0,23}$/ (VIDEO_BEAT_ID), stable d'une version à l'autre

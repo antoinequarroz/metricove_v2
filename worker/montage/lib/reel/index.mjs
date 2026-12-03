@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { ensureDir, log } from "../util.mjs";
 import { askStream } from "../claude.mjs";
 import { cleanMotion } from "../motion.mjs";
-import { referenceImages } from "../voice.mjs";
+import { ENERGY_PACE, motionStyleOf, referenceImages } from "../voice.mjs";
 import { voiceOfJob } from "./narration.mjs";
 import { captionsOfJob } from "./captions.mjs";
 import { writeReelMarks } from "../motion-revise.mjs";
@@ -31,6 +31,16 @@ const short = (id) => String(id).slice(0, 8);
 const slug = (s) => String(s || "reel").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "reel";
 const fmtS = (s) => `${s > 0 ? "+" : "−"}${Math.abs(s).toFixed(1).replace(".", ",")} s`;
 
+/**
+ * Le rythme que le style motion du projet appelle (METRI-28) quand Antoine n'en a pas choisi : calme → calm,
+ * punchy → fast. La partition le reçoit alors comme un rythme imposé ; un rythme choisi dans le Studio passe avant.
+ */
+export function withStylePace(job) {
+  const pace = ENERGY_PACE[motionStyleOf(job)?.energy];
+  if (!pace || !job?.motion || job.motion.pace) return job;
+  return { ...job, motion: { ...job.motion, pace } };
+}
+
 /** Une annulation venue de la page : le job s'arrête sans PATCH failed (jobs.mjs lit `cancelled`). */
 export const cancelled = (why) => Object.assign(new Error(why), { cancelled: true, code: "ABORT" });
 
@@ -42,6 +52,7 @@ export const isVideoJob = (job) => job?.kind === "motion" && (job.motion?.mode =
  * action "preview" → renderVideo ; action "motion" → makeVideo (régénération ou aucune version vidéo) ou reviseVideo.
  */
 export async function handleVideo(api, cfg, job, action, dir) {
+  job = withStylePace(job);
   const R = reelCfg(cfg);
   const versions = job.versions || [];
   const controller = new AbortController();

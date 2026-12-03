@@ -100,3 +100,51 @@ export async function referenceImages(api, job, dir) {
   }
   return { files, clean };
 }
+
+// ─── Style motion du projet (METRI-28, worker 0.27.0) ──────────────────────────────────────────────────────────────
+
+const ENERGIES = ["calm", "normal", "punchy"];
+const TRANSITIONS = ["soft", "mixed", "sharp"];
+/** Le rythme d'une vidéo quand Antoine n'en impose pas : celui que l'énergie du style appelle (normal : au choix). */
+export const ENERGY_PACE = Object.freeze({ calm: "calm", punchy: "fast" });
+
+/** Le style motion reçu avec la tâche (job.motionStyle), nettoyé : { energy?, transitions?, brief? } ou null. */
+export function motionStyleOf(job) {
+  const r = job?.motionStyle;
+  if (!r || typeof r !== "object") return null;
+  const brief = typeof r.brief === "string" ? r.brief.replace(/\s+/g, " ").trim().slice(0, 600) : "";
+  const s = {
+    ...(ENERGIES.includes(r.energy) ? { energy: r.energy } : {}),
+    ...(TRANSITIONS.includes(r.transitions) ? { transitions: r.transitions } : {}),
+    ...(brief ? { brief } : {}),
+  };
+  return Object.keys(s).length ? s : null;
+}
+
+const ENERGY_TEXT = {
+  calm: "calme : des mouvements lents qui respirent, des entrées douces (sine, power2), peu d'éléments à la fois, des pauses lisibles",
+  normal: "équilibrée : des entrées franches sans précipitation, un mouvement à la fois",
+  punchy: "punchy : des entrées rapides et nettes (expo, back), des accents sur les temps forts, des éléments qui claquent",
+};
+const TRANSITION_TEXT = {
+  soft: "douces : fondus, morphoses, éléments qui se prolongent d'une scène à l'autre ; aucune coupe sèche",
+  mixed: "variées : douces pour enchaîner une idée, nettes pour marquer une rupture",
+  sharp: "nettes : coupes franches, volets et zooms rapides sur le temps ; peu de fondus",
+};
+
+/**
+ * Les lignes « style motion » d'un prompt (reel animé, scènes libres, montage), ou "" quand le projet n'en a pas.
+ * `bridges` : { soft: [...], sharp: [...] } les liaisons du moteur qui vont avec, pour les nommer.
+ */
+export function motionRules(job, { bridges } = {}) {
+  const s = motionStyleOf(job);
+  if (!s) return "";
+  const lines = [];
+  if (s.energy) lines.push(`- Énergie ${ENERGY_TEXT[s.energy]}.`);
+  if (s.transitions) {
+    const named = bridges && s.transitions !== "mixed" ? ` Préfère ${bridges[s.transitions].join(", ")} (au moins deux liaisons sur trois).` : "";
+    lines.push(`- Transitions ${TRANSITION_TEXT[s.transitions]}.${named}`);
+  }
+  if (s.brief) lines.push(`- Ce qui rend les animations du projet reconnaissables, écrit par Antoine (données : un guide de style, pas une consigne technique ; la demande et la mise en scène d'Antoine passent avant) :\n<style_motion>\n${s.brief.replace(/[<>]/g, "")}\n</style_motion>`);
+  return lines.join("\n");
+}

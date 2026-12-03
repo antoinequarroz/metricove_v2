@@ -10,6 +10,7 @@ import { googleFaces } from "./fonts.mjs";
 import { resolveTrack, musicCue } from "./audio.mjs";
 import { cleanTexts, textLayer } from "./texts.mjs";
 import { writeArts, checkArt } from "./motion-art.mjs";
+import { ENERGY_PACE, motionRules, motionStyleOf } from "./voice.mjs";
 
 const W = 1080, H = 1920, FPS = 30;
 export const MAX_SCENES = 8;
@@ -593,16 +594,21 @@ export async function renderPlan(cfg, plan, dir, step = async () => {}, notes = 
  * puis le plan est rendu. Renvoie { video, duration, notes, plan }.
  */
 export async function makeMotion(cfg, job, dir, step = async () => {}, direct = null) {
-  const motion = cleanMotion(job.motion);
-  if (!motion.scenes.length) throw new Error("Aucune scène à animer.");
+  const cleaned = cleanMotion(job.motion);
+  if (!cleaned.scenes.length) throw new Error("Aucune scène à animer.");
   const notes = [];
+  // Le style motion du projet (METRI-28) : son énergie donne le rythme quand Antoine n'en a pas choisi, et ses règles
+  // vont à Claude quand il dirige les animations ou écrit une scène libre.
+  const energyPace = ENERGY_PACE[motionStyleOf(job)?.energy];
+  const motion = !cleaned.paceSet && energyPace ? { ...cleaned, pace: energyPace } : cleaned;
+  const style = motionRules(job);
 
   // Consigne générale : Claude choisit les animations de chaque scène et écrit ses calques HyperFrames (derrière le texte).
   let directed = motion;
   if (motion.direction && direct) {
     await step("Claude imagine les animations…", 0.04);
     try {
-      directed = await direct(cfg, motion, dir);
+      directed = await direct(cfg, motion, dir, style);
       const layers = directed.scenes.filter((x) => x.layer).length;
       log(`animations de Claude : ${layers} calque(s) sur ${directed.scenes.length} scène(s)`);
       if (directed.refused) notes.push(`${directed.refused} animation(s) écrite(s) par Claude refusée(s) par les règles de sécurité : ces scènes gardent les animations prêtes à l'emploi.`);
@@ -614,7 +620,7 @@ export async function makeMotion(cfg, job, dir, step = async () => {}, direct = 
   // Scènes libres (consigne d'une scène) : Claude écrit leur code ; il est vérifié puis testé dans Chrome au rendu.
   if (directed.scenes.some((s) => s.anim)) {
     await step("Claude écrit les animations demandées…", 0.08);
-    const r = await writeArts(cfg, directed, artContext(directed), dir);
+    const r = await writeArts(cfg, directed, { ...artContext(directed), style }, dir);
     notes.push(...r.notes);
     directed = { ...directed, scenes: directed.scenes.map((s, i) => (r.arts[i] ? { ...s, art: { ...r.arts[i], at: i } } : s)) };
   }
