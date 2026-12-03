@@ -9,6 +9,8 @@
 #   deploy/deployer.sh tout              site puis worker
 #   deploy/deployer.sh rollback [site|worker] [--avec-base]
 #                                        revient à l'image d'avant ; --avec-base remet aussi la base sauvegardée
+#   deploy/deployer.sh redemarrer [site|worker]
+#                                        recrée le conteneur avec la même image, pour relire un .env modifié
 #   deploy/deployer.sh etat              images en service et derniers déploiements
 #
 # Depuis le Mac : ssh antoine-vps metricove-v2/deploy/deployer.sh
@@ -172,6 +174,28 @@ rollback() {
   say "✔ $nom revenu à $(court "$prec")$([ "$sauvegarde" = - ] || echo ", base $sauvegarde")"
 }
 
+# Même image, conteneur recréé : relit le .env (env_file) sans rien télécharger. Le site est sauvegardé avant, comme
+# pour un déploiement, et vérifié après ; pas de retour automatique (l'image n'a pas changé, c'est le réglage qu'il faut revoir).
+redemarrer() {
+  local nom="${1:-worker}" sauvegarde=-
+  service "$nom"
+  local img; img="$(image_du_conteneur)"
+  [ -n "$img" ] || die "$S_CONT ne tourne pas : lance d'abord deploy/deployer.sh $nom"
+  if [ "$nom" = site ]; then
+    sauvegarde="$(sauvegarder_base)" || die "sauvegarde de la base ratée : rien n'a été changé"
+    say "base sauvegardée : /data/sauvegardes/$sauvegarde"
+  fi
+  say "$nom : redémarrage avec la même image ($(court "$img"))"
+  compose up -d --force-recreate --no-build --pull never "$S_SERVICE"
+  if verifier "$nom"; then
+    journal "$nom	redemarrage	$(court "$img")	$(court "$img")	-	$sauvegarde"
+    say "✔ $nom redémarré"
+  else
+    journal "$nom	redemarrage-echec	$(court "$img")	$(court "$img")	-	$sauvegarde"
+    die "$nom ne repart pas après le redémarrage : regarde son .env et docker logs $S_CONT"
+  fi
+}
+
 etat() {
   for nom in site worker; do
     service "$nom"
@@ -198,7 +222,8 @@ case "$CMD" in
   site|worker) mettre_a_jour_depot; deployer "$CMD" "${2:-latest}" ;;
   tout) mettre_a_jour_depot; deployer site latest; deployer worker latest ;;
   rollback) rollback "${2:-site}" "${3:-}" ;;
+  redemarrer) mettre_a_jour_depot; redemarrer "${2:-worker}" ;;
   etat) etat ;;
-  -h|--help|aide) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help|aide) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "commande inconnue : $CMD (deploy/deployer.sh aide)" ;;
 esac

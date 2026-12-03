@@ -105,6 +105,8 @@ tout seul à l'ancienne image et remet la base sauvegardée quelques secondes pl
 | `deployer.sh rollback` | site : retour à l'image d'avant (la base reste telle quelle) |
 | `deployer.sh rollback site --avec-base` | idem, et remet la base sauvegardée avant le dernier déploiement |
 | `deployer.sh rollback worker` | worker : retour à l'image d'avant |
+| `deployer.sh redemarrer worker` | recrée le worker avec la même image, pour qu'il relise `~/metricove-worker.env` |
+| `deployer.sh redemarrer site` | idem pour le site (relit `.env`), base sauvegardée avant |
 | `deployer.sh etat` | images en service, image précédente, derniers déploiements |
 
 Journal : `~/.metricove-deploiements.log`. Un seul déploiement à la fois (verrou `flock`).
@@ -159,7 +161,7 @@ Chaque machine qui fait les vidéos (le worker cloud du VPS, un Mac) a son propr
 1. Dans Réglages, crée un jeton « cloud » et copie la ligne affichée (une seule fois).
 2. Sur le VPS, `~/metricove-worker.env` ne contient plus que cette ligne : `METRICOVE_API_TOKEN=mcw_…`.
 3. Dans la même section, enregistre la connexion de Claude (le jeton de `claude setup-token`, ou une clé API). Tape-la toi-même dans la page. Elle est chiffrée (AES-256-GCM) et part seulement avec les tâches qui appellent Claude, vers une machine cloud. Le worker la garde en mémoire pour cette tâche, jamais sur son disque ni dans ses journaux.
-4. Redémarre le worker (`deployer.sh worker`).
+4. Redémarre le worker : `deployer.sh redemarrer worker` (`deployer.sh worker` ne le recrée que si son image a changé).
 
 La clé de chiffrement est `METRICOVE_SECRETS_KEY` dans le `.env` du site si tu la fixes (`openssl rand -hex 32`), sinon `DATA_DIR/secrets.key`, créé au premier usage et sauvegardé avec le volume. Si elle change, retape la connexion de Claude. L'ancien `API_TOKEN` et les variables Claude dans `~/metricove-worker.env` marchent toujours.
 
