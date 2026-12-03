@@ -1,13 +1,14 @@
 import "server-only";
 import fs from "node:fs";
-import path from "node:path";
 import { postChecks } from "@/lib/checks";
 import { REEL_VIDEO, VIDEO_WORKER, type MontageJob } from "@/lib/montage";
 import { NETWORK_ORDER } from "@/lib/networks";
 import { noteLines } from "@/lib/profiles";
 import type { Network, Post, PostReview, PostVersion, RemakeKind } from "@/lib/types";
-import { DATA_DIR, getMedia, getMediaRow, getPost, listAccounts, listProjects, savePost } from "./db";
+import { getMedia, getMediaRow, getPost, listAccounts, listProjects, savePost } from "./db";
 import { ingestVideo } from "./media";
+import { localMediaPath } from "./media-store";
+import { isStored } from "./object-store";
 import { dropPreviews, previewPath, release, saveJob } from "./montage";
 import { profileOf, saveProfile, voiceOf } from "./profiles";
 import { tick } from "./scheduler";
@@ -31,7 +32,8 @@ function problemOf(post: Post) {
   if (red) return red.text;
   for (const id of ids) {
     const row = getMediaRow(id);
-    const file = row?.file ? path.join(DATA_DIR, "media", path.basename(row.file)) : undefined;
+    // A file in object storage was checked when it was sent there (offloadMedia): only a file on the disk is looked at.
+    const file = row?.file && !isStored(row.file) ? localMediaPath(row.file) : undefined;
     let size = 0;
     try {
       size = file ? fs.statSync(file).size : 0;

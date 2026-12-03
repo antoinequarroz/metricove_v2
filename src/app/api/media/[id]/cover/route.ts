@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { DATA_DIR, getMediaRow, setMediaCover } from "@/server/db";
+import { localMediaPath, removeMediaFile, storedUrl } from "@/server/media-store";
 import { streamFile } from "@/server/stream";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -12,7 +13,9 @@ const MAX = 8 * 1024 * 1024; // Instagram takes covers up to 8 MB.
 /** The cover image (also reachable by Instagram through a signed link). */
 export async function GET(req: Request, { params }: Ctx) {
   const row = getMediaRow((await params).id);
-  return streamFile(req, row?.cover ? path.join(dir(), path.basename(row.cover)) : undefined, "private, max-age=31536000, immutable");
+  const stored = storedUrl(row?.cover);
+  if (stored) return NextResponse.redirect(stored, { status: 302, headers: { "cache-control": "private, no-store" } });
+  return streamFile(req, row?.cover ? localMediaPath(row.cover) : undefined, "private, max-age=31536000, immutable");
 }
 
 /** Sets the cover: the raw JPEG or PNG as the body (the Mac worker and the page both use this). */
@@ -29,8 +32,9 @@ export async function PUT(req: Request, { params }: Ctx) {
   const name = `${id}-cover-${Date.now().toString(36)}${ext}`;
   fs.mkdirSync(dir(), { recursive: true });
   fs.writeFileSync(path.join(dir(), name), bytes);
-  if (row.cover) fs.rmSync(path.join(dir(), path.basename(row.cover)), { force: true });
+  const old = row.cover;
   setMediaCover(id, name);
+  await removeMediaFile(old);
   return NextResponse.json({ cover: `/api/media/${id}/cover?v=${encodeURIComponent(name)}` });
 }
 
@@ -38,7 +42,8 @@ export async function DELETE(_req: Request, { params }: Ctx) {
   const { id } = await params;
   const row = getMediaRow(id);
   if (!row) return NextResponse.json({ error: "Vidéo introuvable" }, { status: 404 });
-  if (row.cover) fs.rmSync(path.join(dir(), path.basename(row.cover)), { force: true });
+  const old = row.cover;
   setMediaCover(id, null);
+  await removeMediaFile(old);
   return NextResponse.json({ ok: true });
 }

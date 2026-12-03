@@ -128,6 +128,30 @@ Toutes les données (base et vidéos) sont dans le volume `deploy_metricove-data
 docker run --rm -v deploy_metricove-data:/d -v "$PWD":/b alpine tar czf /b/metricove-$(date +%F).tgz -C /d .
 ```
 
+## Stockage objet des vidéos (facultatif, METRI-68)
+
+Par défaut, les vidéos, photos et couvertures de la bibliothèque sont sur le disque du VPS (volume ci-dessus). Avec un stockage objet compatible S3, Metricove les y range et libère le disque :
+
+1. Crée un bucket privé chez un fournisseur compatible S3, par exemple Infomaniak Object Storage ou Exoscale SOS (en Suisse), ou Cloudflare R2. Crée aussi une clé d'accès limitée à ce bucket.
+2. Ajoute dans le `.env` du VPS :
+   ```
+   S3_ENDPOINT=https://…        # l'adresse S3 du fournisseur
+   S3_REGION=…                  # facultatif (us-east-1 par défaut)
+   S3_BUCKET=metricove
+   S3_ACCESS_KEY_ID=…
+   S3_SECRET_ACCESS_KEY=…
+   S3_PREFIX=                   # facultatif, par exemple prod/
+   S3_PATH_STYLE=1              # 0 seulement si le fournisseur exige bucket.adresse
+   ```
+3. Redéploie le site. Le journal affiche « [stockage] stockage objet actif ».
+
+Ce qui se passe ensuite :
+- Chaque nouveau fichier arrive d'abord sur le disque, comme avant. Toutes les 30 s, le serveur l'envoie au bucket (5 fichiers par passage, les plus anciens d'abord), vérifie la taille, puis l'efface du disque. Les fichiers déjà là partent de la même façon, petit à petit.
+- La page, le Mac et les réseaux (treg) téléchargent alors directement depuis le bucket, par des liens signés qui expirent (1 h pour la page, 24 h pour les réseaux). Les vidéos ne passent plus par le VPS.
+- Si un envoi échoue, le fichier reste sur le disque et sert depuis là. Il repart au passage suivant.
+- Supprimer un média de la bibliothèque le supprime aussi du bucket.
+- Ne retire pas les variables S3_* une fois des fichiers envoyés : le serveur ne saurait plus les lire.
+
 ## Logs
 
 ```bash

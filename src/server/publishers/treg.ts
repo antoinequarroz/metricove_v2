@@ -1,8 +1,8 @@
-import fs from "node:fs/promises";
 import type { Account, Network, Post, TargetResult } from "@/lib/types";
 import { getSetting } from "../db";
 import { isFacebookReel, isYoutubeShort } from "@/lib/formats";
 import { signedCoverUrl, signedMediaUrl } from "../media-url";
+import { readMedia } from "../media-store";
 import type { MediaFile, Publisher } from "./types";
 import { fetchTregStats } from "./treg-stats";
 
@@ -373,7 +373,7 @@ const LINKEDIN_HEADERS = { "LinkedIn-Version": "202601", "X-Restli-Protocol-Vers
 /** The cover image of a video, read from disk, when there is one. */
 async function coverBytes(media: MediaFile): Promise<{ bytes: Buffer; mime: string } | undefined> {
   if (!media.cover) return undefined;
-  const bytes = await fs.readFile(media.cover).catch(() => undefined);
+  const bytes = await readMedia(media.cover).catch(() => undefined);
   if (!bytes?.length) return undefined;
   return { bytes, mime: bytes[0] === 0xff && bytes[1] === 0xd8 ? "image/jpeg" : "image/png" };
 }
@@ -711,7 +711,7 @@ const publishers: Record<Network, (c: Ctx) => Promise<Out>> = {
     const author = `urn:li:person:${a.externalId}`;
     let videoUrn: string | undefined;
     if (media?.path) {
-      const bytes = await fs.readFile(media.path);
+      const bytes = await readMedia(media.path);
       type Init = { value: { video: string; uploadInstructions: { uploadUrl: string; firstByte: number; lastByte: number }[] } };
       const { data: init } = await call<Init>("linkedin.linkedin.video.upload.init", {
         method: "POST",
@@ -768,7 +768,7 @@ const publishers: Record<Network, (c: Ctx) => Promise<Out>> = {
     const session = headers.get("location");
     if (!session) throw new Error("YouTube n'a pas ouvert d'envoi (pas d'en-tête Location)");
     // The session URL already carries the authorization.
-    const bytes = await fs.readFile(media.path);
+    const bytes = await readMedia(media.path);
     const res = await put(session, bytes, { "Content-Type": media.mime });
     const text = await res.text();
     if (!res.ok) throw new Error(`Envoi de la vidéo à YouTube refusé (${res.status}) : ${text.slice(0, 200)}`);
@@ -783,7 +783,7 @@ const publishers: Record<Network, (c: Ctx) => Promise<Out>> = {
   // Direct publication is tried again once a day, so captions come back by themselves after the audit.
   async tiktok({ post, media }) {
     if (!media?.path) throw new Error("TikTok exige une vidéo");
-    const bytes = await fs.readFile(media.path);
+    const bytes = await readMedia(media.path);
     if (Date.now() >= tiktokDirectRetryAt) {
       const direct = await tiktokDirect(post, bytes);
       if (direct) return direct;

@@ -1,6 +1,6 @@
-import fs from "node:fs/promises";
 import type { Account, Network, Post, TargetResult } from "@/lib/types";
 import type { Publisher } from "./types";
+import { readMedia } from "../media-store";
 
 // Postiz public API, self-hosted on the VPS.
 // POSTIZ_URL is the API base, e.g. https://postiz.antoinequarroz.ch/api/public/v1
@@ -101,7 +101,7 @@ export const postizPublisher: Publisher = {
     if (media?.path) {
       try {
         const form = new FormData();
-        const bytes = await fs.readFile(media.path);
+        const bytes = await readMedia(media.path);
         form.append("file", new Blob([bytes], { type: media.mime }), media.title);
         const up = await call<{ id: string; path: string }>("/upload", { method: "POST", body: form });
         image = [{ id: up.id, path: up.path }];
