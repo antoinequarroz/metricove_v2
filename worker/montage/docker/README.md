@@ -11,7 +11,8 @@ vidéos que le Mac.
   attend depuis 10 min, ou si le cloud l'a commencée deux fois sans finir (mémoire, plantage).
 - Une vidéo que le cloud rend en échec reste en échec : relance-la depuis le Studio.
 - Le cloud n'envoie jamais d'inventaire : le site refuse sa liste de rushes, et un site d'avant METRI-66 lui répond 404.
-- Sans connexion à Claude, `travailler` refuse de démarrer. Le worker du Mac n'a rien à changer.
+- En mode `account` ou `api-key` sans connexion à Claude, `travailler` refuse de démarrer ; en mode `app` (défaut), la
+  connexion vient de Metricove (voir plus bas). Le worker du Mac n'a rien à changer.
 
 ## Construire
 
@@ -50,11 +51,26 @@ les délais du worker, sinon un reel Signature de 60 s serait arrêté avant la 
 Monte un volume sur `/data` pour garder les outils, les polices, les caches et `config.json`. GSAP et Claude Code ne sont
 pas dans l'image : ils s'installent à la première utilisation, depuis npm.
 
-## Connexion de Claude
+## Jeton de la machine et connexion de Claude (METRI-69)
+
+Une machine neuve n'a qu'une valeur à recevoir : **son jeton**, créé dans Metricove (Réglages → IA et vidéos →
+Machines de rendu → Nouvelle machine, type cloud) et donné par `METRICOVE_API_TOKEN=mcw_…` (ou une ligne `API_TOKEN=…`
+du fichier `/run/secrets/metricove`). Ce jeton n'ouvre que les routes du travail d'un worker (réclamer une tâche, écrire
+ses versions, envoyer ses fichiers…), jamais le reste de l'app, et se révoque d'un clic : la requête suivante est refusée.
+
+La **connexion de Claude** se règle au même endroit (abonnement avec le jeton de `claude setup-token`, ou clé API). Elle
+est chiffrée dans Metricove (AES-256-GCM ; clé `METRICOVE_SECRETS_KEY` ou `secrets.key` dans le dossier des données, jamais
+dans la base) et part avec chaque tâche qui appelle Claude, vers une machine cloud qui a réclamé avec son propre jeton.
+Le worker la retire de la réponse tout de suite, la garde en mémoire le temps de la tâche et ne la donne qu'au binaire de
+Claude : ni disque, ni logs, ni environnement des rendus. Les clés ElevenLabs et Google ne quittent jamais le serveur
+(le worker passe par `/api/audio/tts` et `/api/audio/music`). Une machine sans connexion à elle (`claude: "none"`) ne
+reçoit du travail que si Metricove a une clé à lui donner : sinon la vidéo va au Mac.
 
 `MONTAGE_CLAUDE_AUTH` (ou `claude.auth` dans `config.json`) :
 
-- `account` (défaut de l'image) : ton abonnement. Lance `claude setup-token` sur ton Mac et donne le jeton à la machine
+- `app` (défaut de l'image depuis 0.28.0) : la connexion donnée par Metricove avec chaque tâche ; sans elle, celle de
+  la machine si elle en a une (variables ou fichiers ci-dessous, ou connexion déjà faite).
+- `account` (défaut de l'image avant 0.28.0) : ton abonnement. Lance `claude setup-token` sur ton Mac et donne le jeton à la machine
   par un fichier : `CLAUDE_CODE_OAUTH_TOKEN_FILE=/run/secrets/claude`.
 - `api-key` : une clé API, payée à l'usage : `ANTHROPIC_API_KEY_FILE=/run/secrets/anthropic`.
 - `auto` (défaut sur le Mac) : rien ne change.

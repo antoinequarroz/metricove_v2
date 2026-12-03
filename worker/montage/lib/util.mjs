@@ -45,7 +45,26 @@ export function themeFor(cfg, job = {}) {
 
 /** Variables ajoutées aux seules commandes de ce binaire (connexion de Claude) ; voir claudeAuth. */
 let scoped = { bin: "", env: {} };
-const scopedEnv = (cmd) => (scoped.bin && cmd === scoped.bin ? scoped.env : undefined);
+/** Le binaire de Claude, dans tous les modes : la clé d'une tâche (METRI-69) ne va qu'à lui. */
+let claudeBin = "";
+/**
+ * La connexion de Claude envoyée par Metricove avec la tâche en cours (METRI-69, machine cloud) : gardée en mémoire le
+ * temps de la tâche, jamais écrite sur le disque ni dans les logs, donnée au seul binaire de Claude.
+ */
+const jobClaudeScope = new AsyncLocalStorage();
+const MODES = { account: "CLAUDE_CODE_OAUTH_TOKEN", "api-key": "ANTHROPIC_API_KEY" };
+export function withJobClaude(claude, fn) {
+  const ok = claude && MODES[claude.mode] && typeof claude.secret === "string" && claude.secret.length >= 20;
+  return ok ? jobClaudeScope.run({ mode: claude.mode, secret: claude.secret }, fn) : fn();
+}
+/** La connexion de la tâche en cours vient-elle de Metricove ? (pour les logs : jamais le secret.) */
+export const jobClaudeMode = () => jobClaudeScope.getStore()?.mode;
+function scopedEnv(cmd) {
+  const j = jobClaudeScope.getStore();
+  // La clé de la tâche remplace celle de la machine ; l'autre variable est retirée (`claude -p` préfère la clé API).
+  if (j && claudeBin && cmd === claudeBin) return j.mode === "api-key" ? { ANTHROPIC_API_KEY: j.secret, CLAUDE_CODE_OAUTH_TOKEN: undefined, ANTHROPIC_AUTH_TOKEN: undefined } : { CLAUDE_CODE_OAUTH_TOKEN: j.secret, ANTHROPIC_API_KEY: undefined, ANTHROPIC_AUTH_TOKEN: undefined };
+  return scoped.bin && cmd === scoped.bin ? scoped.env : undefined;
+}
 
 const secretOf = (env, name) => {
   const v = String(env[name] || "").trim();
@@ -65,11 +84,19 @@ const secretOf = (env, name) => {
  */
 export function claudeAuth(cfg, env = process.env) {
   const mode = String(env.MONTAGE_CLAUDE_AUTH || cfg.claude?.auth || "auto").trim();
-  if (!["auto", "account", "api-key"].includes(mode)) throw new Error(`claude.auth = « ${mode} » : choisis auto, account ou api-key.`);
+  if (!["auto", "account", "api-key", "app"].includes(mode)) throw new Error(`claude.auth = « ${mode} » : choisis auto, account, api-key ou app.`);
   scoped = { bin: "", env: {} };
+  claudeBin = cfg.claude?.bin || "";
   if (mode === "auto") return { mode, ready: true };
   const token = secretOf(env, "CLAUDE_CODE_OAUTH_TOKEN"), key = secretOf(env, "ANTHROPIC_API_KEY");
   for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"]) delete env[k];
+  // "app" (METRI-69) : la connexion arrive de Metricove avec chaque tâche (Réglages → Machines de rendu) ; sans elle, celle
+  // de la machine sert encore (variable, fichier ou connexion faite). Une machine neuve n'a donc rien à remplir.
+  if (mode === "app") {
+    scoped = { bin: cfg.claude.bin, env: key ? { ANTHROPIC_API_KEY: key } : token ? { CLAUDE_CODE_OAUTH_TOKEN: token } : {} };
+    const login = join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), ".credentials.json");
+    return { mode, ready: true, local: !!(key || token || existsSync(login)) };
+  }
   if (mode === "api-key") {
     scoped = { bin: cfg.claude.bin, env: key ? { ANTHROPIC_API_KEY: key } : {} };
     return { mode, ready: !!key };

@@ -1,6 +1,7 @@
 import "server-only";
 import { safeEqual, SESSION_COOKIE } from "./auth";
 import { currentSessionToken } from "./password";
+import { isWorkerRoute, workerOfToken } from "./worker-tokens";
 
 /**
  * The middleware's check, for routes it skips: the session cookie, or "Authorization: Bearer <API_TOKEN>".
@@ -14,6 +15,8 @@ export async function isAllowed(req: Request): Promise<boolean> {
   const apiToken = process.env.API_TOKEN;
   const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (apiToken && bearer && safeEqual(bearer, apiToken)) return true;
+  // A render machine's token (METRI-69), on the routes a worker calls.
+  if (bearer && isWorkerRoute(req.method, new URL(req.url).pathname) && workerOfToken(bearer)) return true;
   const prefix = `${SESSION_COOKIE}=`;
   const cookie = (req.headers.get("cookie") ?? "")
     .split(";")

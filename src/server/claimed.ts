@@ -5,10 +5,12 @@ import { isVideoJob, type MontageJob } from "@/lib/montage";
 import { getStyle, listRushes } from "@/server/montage";
 import { assetsFor } from "@/server/library";
 import { audioPrefs } from "@/server/audio-ai";
+import { secretsForJob } from "@/server/worker-secrets";
+import type { WorkerTokenInfo } from "@/server/worker-tokens";
 import { captionsOf, mediaOf, motionStyleOf, profileOf, themeOf, voiceOf } from "@/server/profiles";
 
 /** What a worker gets with a job it has just claimed (the Mac or the cloud): the job, what to do, its rushes, its media. */
-export function claimedResponse(claimed: MontageJob) {
+export function claimedResponse(claimed: MontageJob, worker?: WorkerTokenInfo) {
   // An edit lives for days (versions, feedback, final render): it gets the project's profile as it is now,
   // not as it was when the job was made. Not stored with the job.
   const styled = claimed.kind === "montage" || claimed.kind === "cover";
@@ -47,5 +49,8 @@ export function claimedResponse(claimed: MontageJob) {
   const media = m
     ? { id: m.id, title: m.title, duration: m.duration, aspect: m.aspect, url: `/api/media/${m.id}/file`, coverUrl: `/api/media/${m.id}/cover` }
     : undefined;
-  return NextResponse.json({ job, action: job.action, rushes, media });
+  // The keys of the job (METRI-69): only to a cloud machine that claimed with its own token, only when the step calls
+  // Claude. Next to the job, never inside it (the job is logged and stored by the worker); never cached.
+  const secrets = secretsForJob(job, worker);
+  return NextResponse.json({ job, action: job.action, rushes, media, ...(secrets ? { secrets } : {}) }, secrets ? { headers: { "Cache-Control": "no-store" } } : undefined);
 }

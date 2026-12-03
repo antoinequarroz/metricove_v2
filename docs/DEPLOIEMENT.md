@@ -152,6 +152,17 @@ Ce qui se passe ensuite :
 - Supprimer un média de la bibliothèque le supprime aussi du bucket.
 - Ne retire pas les variables S3_* une fois des fichiers envoyés : le serveur ne saurait plus les lire.
 
+## Machines de rendu (METRI-69)
+
+Chaque machine qui fait les vidéos (le worker cloud du VPS, un Mac) a son propre jeton, créé dans **Réglages → IA et vidéos → Machines de rendu**. Il commence par `mcw_`, n'ouvre que les routes du travail des vidéos (jamais les réglages, les posts ni les comptes) et se révoque d'un clic. Metricove n'en garde qu'une empreinte (`DATA_DIR/worker-tokens.json`).
+
+1. Dans Réglages, crée un jeton « cloud » et copie la ligne affichée (une seule fois).
+2. Sur le VPS, `~/metricove-worker.env` ne contient plus que cette ligne : `METRICOVE_API_TOKEN=mcw_…`.
+3. Dans la même section, enregistre la connexion de Claude (le jeton de `claude setup-token`, ou une clé API). Tape-la toi-même dans la page. Elle est chiffrée (AES-256-GCM) et part seulement avec les tâches qui appellent Claude, vers une machine cloud. Le worker la garde en mémoire pour cette tâche, jamais sur son disque ni dans ses journaux.
+4. Redémarre le worker (`deployer.sh worker`).
+
+La clé de chiffrement est `METRICOVE_SECRETS_KEY` dans le `.env` du site si tu la fixes (`openssl rand -hex 32`), sinon `DATA_DIR/secrets.key`, créé au premier usage et sauvegardé avec le volume. Si elle change, retape la connexion de Claude. L'ancien `API_TOKEN` et les variables Claude dans `~/metricove-worker.env` marchent toujours.
+
 ## Logs
 
 ```bash

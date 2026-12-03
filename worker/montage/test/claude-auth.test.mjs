@@ -50,5 +50,5 @@ test("pas de secret : pas prêt ; mode inconnu : erreur", () => {
   reset({ CLAUDE_CONFIG_DIR: "/nulle-part" });
   assert.equal(claudeAuth(cfg("account")).ready, false);
   assert.equal(claudeAuth(cfg("api-key")).ready, false);
-  assert.throws(() => claudeAuth(cfg("autre")), /auto, account ou api-key/);
+  assert.throws(() => claudeAuth(cfg("autre")), /auto, account, api-key ou app/);
 });

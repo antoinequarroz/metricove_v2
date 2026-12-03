@@ -1,4 +1,6 @@
+import { NextResponse } from "next/server";
 import { claimedResponse } from "@/server/claimed";
+import { workerOfRequest } from "@/server/worker-tokens";
 import { claimJob, cleanSpeed, saveMacBroll, workerSeen, type MacBroll } from "@/server/montage";
 
 export const dynamic = "force-dynamic";
@@ -8,6 +10,9 @@ export const dynamic = "force-dynamic";
  * Otherwise: the job, what to do, and its rushes (with a download URL when the file waits on the server).
  */
 export async function POST(req: Request) {
+  // A cloud machine's token asks /api/montage/worker/cloud, never the Mac's work (METRI-69).
+  const worker = workerOfRequest(req);
+  if (worker?.kind === "cloud") return NextResponse.json({ error: "Ce jeton est celui d'une machine cloud : elle demande son travail à /api/montage/worker/cloud" }, { status: 403 });
   const b = (await req.json().catch(() => ({}))) as { worker?: unknown; version?: unknown; tracks?: unknown; brolls?: unknown; speed?: unknown };
   const version = typeof b.version === "string" ? b.version.slice(0, 20) : undefined;
   // The files of the Mac's music folder (worker 0.10.0), so that the page can offer them by name.
@@ -29,5 +34,5 @@ export async function POST(req: Request) {
   // A job that needs a newer Mac (`minWorker`, e.g. a video reel) waits for one: an older Mac never gets it.
   const claimed = claimJob(version);
   if (!claimed) return new Response(null, { status: 204 });
-  return claimedResponse(claimed);
+  return claimedResponse(claimed, worker);
 }
