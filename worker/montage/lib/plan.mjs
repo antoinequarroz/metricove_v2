@@ -58,7 +58,7 @@ Jours : ${days.join(", ")}
 RÉSEAUX DU PROJET : ${(p.networks || []).map((n) => NAMES[n] || n).join(", ") || "Instagram"} — comptes : ${(p.accounts || []).map((a) => `@${a.handle} (${a.network})`).join(", ") || "—"}
 FORMATS PERMIS (champ format = la clé) :
 ${(p.formats || []).map((f) => `- ${f} : ${FORMATS[f] || f}`).join("\n")}
-${p.focus ? `\nCE QU'ANTOINE VEUT METTRE EN AVANT CETTE FOIS (prioritaire) : ${p.focus}\n` : ""}
+${p.focus ? `\nCE QU'ANTOINE VEUT METTRE EN AVANT CETTE FOIS (prioritaire) : ${p.focus}\n` : ""}${p.results?.length ? `\nCE QUE MONTRENT LES STATISTIQUES DES DERNIÈRES SEMAINES (à suivre, après la mise en avant d'Antoine) :\n${p.results.map((r) => `- ${r}`).join("\n")}\n` : ""}
 DÉJÀ PRÉVU OU PUBLIÉ (ne reprends ni ces sujets ni ces angles ; évite de charger les mêmes jours) :
 ${(p.taken || []).map((t) => `- ${t.date} : ${t.text}`).join("\n") || "- rien"}
 

@@ -146,7 +146,16 @@ export type CostSummary = {
   rates: CostRates;
   month: string;
   total: { chf: number; claudeApi: number; seconds: number; videos: number };
-  projects: { id: string | null; name: string; chf: number; claudeApi: number; seconds: number; videos: number }[];
+  /** Every project (this month's cost, zero included), then « Sans projet » when it cost something. */
+  projects: { id: string | null; name: string; chf: number; claudeApi: number; seconds: number; videos: number; budget?: number }[];
+  /** Monthly budget per project id, in francs (METRI-79): at 100 %, no new generation for that project. */
+  budgets: Record<string, number>;
   /** Cost of the video in the library made by a job, by media id (this month and before). */
   media: Record<string, { chf: number; claudeApi: number; seconds: number }>;
 };
+
+/** Highest monthly budget that can be set for a project, in francs. */
+export const MAX_BUDGET = 100_000;
+
+/** Share of the budget spent (0 when there is none). */
+export const budgetShare = (chf: number, budget?: number) => (budget ? chf / budget : 0);

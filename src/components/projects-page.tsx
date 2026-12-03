@@ -9,6 +9,7 @@ import { NETWORK_ORDER } from "@/lib/networks";
 import { useStore } from "@/lib/store";
 import type { Account, PostStat, Project, StatsPayload } from "@/lib/types";
 import { cn, compact } from "@/lib/utils";
+import { ProjectBudget } from "./budget";
 import { ProjectEditor, ProjectMark } from "./projects";
 import { ProjectStyle } from "./project-style";
 import { ProjectStrategy } from "./strategy";
@@ -322,6 +323,7 @@ function Overview({ project }: { project: Project }) {
           Rapport de la semaine
         </Link>
       </div>
+      <ProjectBudget projectId={project.id} />
       <section className="rise" style={{ animationDelay: "120ms" }}>
         <h2 className="mb-2 text-[13px] font-semibold">
           Comptes du projet <span className="font-normal text-ink-3">{mine.length}</span>

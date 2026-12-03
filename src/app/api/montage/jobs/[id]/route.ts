@@ -4,6 +4,7 @@ import { addUsage, cleanUsage } from "@/lib/costs";
 import { isVideoJob, MAX_ASSET_COUNT, MAX_RULES, MAX_SENT_NOTES, REEL_TARGETS, REEL_VIDEO } from "@/lib/montage";
 import { findAsset } from "@/server/library";
 import { listProjects } from "@/server/db";
+import { budgetBlock } from "@/server/costs";
 import { addRefImage, createStyle, saveProfile } from "@/server/profiles";
 import { cleanVideoLook, MAX_REF_IMAGES } from "@/lib/profiles";
 import { markSent, notesAsMarks } from "@/server/review-notes";
@@ -128,6 +129,10 @@ export async function PATCH(req: Request, { params }: Ctx) {
     job.regen = undefined;
     return NextResponse.json({ job: pageJob(release(job, "review")) });
   }
+  // A new request to Claude (regeneration, retouch, B-roll) waits once the project's budget of the month is spent (METRI-79);
+  // renders of a version already made, approvals and edits by hand go on.
+  const blocked = b.regenerate === true || typeof b.revise === "string" || b.brollAsk !== undefined ? budgetBlock(job.projectId) : undefined;
+  if (blocked) return NextResponse.json({ error: blocked, budget: true }, { status: 402 });
   if (b.regenerate === true) {
     // A whole new video from the request (Claude is asked for a clearly different idea); the versions stay.
     if (busy) return NextResponse.json({ error: "Le Mac travaille déjà sur ce reel" }, { status: 409 });

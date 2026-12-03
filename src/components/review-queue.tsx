@@ -1,7 +1,7 @@
 "use client";
 
 import { Menu } from "@base-ui-components/react/menu";
-import { AlertTriangle, BookmarkPlus, Check, ChevronDown, Clock, History, ListChecks, Loader2, MessageSquare, Pencil, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, BookmarkPlus, Check, ChevronDown, Clock, History, ListChecks, Loader2, MessageSquare, Pencil, Sparkles, Trash2, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -30,6 +30,24 @@ function nextSlot(iso: string) {
   next.setHours(d.getHours(), d.getMinutes(), 0, 0);
   if (next <= new Date(now.getTime() + 5 * 60_000)) next.setDate(next.getDate() + 1);
   return next;
+}
+
+type Slot = { at: string; hour: number; observed: boolean; reason: string };
+
+/** The best time for a post (METRI-78), asked again when its proposed date changes. */
+function useSlot(postId: string, scheduledAt: string) {
+  const [slot, setSlot] = useState<Slot | undefined>();
+  useEffect(() => {
+    let live = true;
+    fetch(`/api/posts/${encodeURIComponent(postId)}/slot`)
+      .then((r) => (r.ok ? r.json() : undefined))
+      .then((b: Slot | undefined) => live && setSlot(b?.at ? b : undefined))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [postId, scheduledAt]);
+  return slot;
 }
 
 /** Value of an <input type="datetime-local"> in local time. */
@@ -237,7 +255,10 @@ export function ReviewQueue() {
         setCurrentId(queue[Math.max(0, i - 1)]?.id);
       } else if (k === "v" && !busy && !isLate(current) && !working(current)) {
         e.preventDefault();
-        void approve(current);
+        // Moved to another time on the card (best slot or date typed): V validates at that time, as the button does.
+        const moved = document.querySelector<HTMLButtonElement>("[data-rescheduled]");
+        if (moved) moved.click();
+        else void approve(current);
       } else if (k === "c") {
         e.preventDefault();
         commentRef.current?.focus();
@@ -375,6 +396,16 @@ function ReviewDetail({
   const items = (post.mediaIds ?? (post.mediaId ? [post.mediaId] : [])).map((id) => media.find((m) => m.id === id)).filter((m): m is Media => !!m);
   const late = isLate(post);
   const [when, setWhen] = useState(() => localInput(late ? nextSlot(post.scheduledAt) : new Date(post.scheduledAt)));
+  // The best time for this post (METRI-78): one click moves it there; a past date starts from it.
+  const slot = useSlot(post.id, post.scheduledAt);
+  const [moved, setMoved] = useState(false);
+  const touched = useRef(false);
+  useEffect(() => {
+    if (late && slot && !touched.current) setWhen(localInput(new Date(slot.at)));
+  }, [late, slot]);
+  const slotDiffers = slot && Math.abs(new Date(slot.at).getTime() - new Date(post.scheduledAt).getTime()) >= 60_000;
+  const onSlot = slot && Math.abs(new Date(slot.at).getTime() - new Date(when).getTime()) < 60_000;
+  const reschedule = late || moved;
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
   const pending = pendingNote(post);
@@ -584,21 +615,40 @@ function ReviewDetail({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {late && (
-              <label className="flex w-full items-center gap-2 text-[12.5px] text-danger">
-                Nouvelle date
+            {slot && (slotDiffers || late) && (
+              <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-line bg-surface-2/50 px-3 py-2 text-[12.5px]">
+                <TrendingUp className="size-3.5 shrink-0 text-accent" />
+                <p className="min-w-0 flex-1">
+                  <span className="font-medium">Meilleur créneau : {fmt(slot.at, "EEEE d MMMM 'à' HH:mm")}</span>
+                  <span className="block text-[12px] text-ink-3">{slot.reason}</span>
+                </p>
+                {onSlot ? (
+                  <span className="inline-flex items-center gap-1 text-[12px] font-medium text-ok">
+                    <Check className="size-3.5" /> Choisi
+                  </span>
+                ) : (
+                  <Button size="sm" onClick={() => ((touched.current = true), setWhen(localInput(new Date(slot.at))), setMoved(true))}>
+                    Programmer à ce créneau
+                  </Button>
+                )}
+              </div>
+            )}
+            {reschedule && (
+              <label className={cn("flex w-full items-center gap-2 text-[12.5px]", late ? "text-danger" : "text-ink-2")}>
+                {late ? "Nouvelle date" : "Date"}
                 <input
                   type="datetime-local"
                   value={when}
-                  onChange={(e) => setWhen(e.target.value)}
+                  onChange={(e) => ((touched.current = true), setWhen(e.target.value))}
                   className="h-9 rounded-lg border border-line-strong bg-surface px-2 text-[13px] outline-none focus:border-accent/60"
                 />
               </label>
             )}
             <Button
               variant="primary"
-              disabled={busy || busyClaude || blocked || (late && !atValid)}
-              onClick={() => onApprove(post, late ? at : undefined)}
+              data-rescheduled={moved || undefined}
+              disabled={busy || busyClaude || blocked || (reschedule && !atValid)}
+              onClick={() => onApprove(post, reschedule ? at : undefined)}
               title={busyClaude ? "Attends la nouvelle version de Claude" : blocked ? "Corrige d'abord ce qui est en rouge" : undefined}
             >
               <Check className="size-4" strokeWidth={2.4} />

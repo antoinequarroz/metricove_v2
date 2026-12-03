@@ -12,6 +12,8 @@ import { atLeast } from "@/lib/worker-version";
 import { MAX_FOCUS, MAX_PLAN_ITEMS, MAX_SOURCE_TEXT, MAX_SOURCES, PLAN_DAYS, PLAN_FORMATS, type PlanFormat, type SourceFile } from "@/lib/strategy";
 import { sourceFile } from "@/server/sources";
 import { listNotes } from "@/server/review-notes";
+import { budgetBlock } from "@/server/costs";
+import { planChanges } from "@/server/learnings";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +22,13 @@ const styleOf = (projectId: string | undefined, raw: unknown) => {
   const id = projectId ? styleIdOf(projectId, raw) : DEFAULT_STYLE;
   return id === DEFAULT_STYLE ? undefined : id;
 };
+
+/** Saves a new job, unless the budget of its project for the month is spent (METRI-79): then nothing is asked of Claude. */
+function created(job: MontageJob) {
+  const blocked = budgetBlock(job.projectId);
+  if (blocked) return NextResponse.json({ error: blocked, budget: true }, { status: 402 });
+  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+}
 
 /** The jobs as the page sees them (scripts use it too): no code from Claude, a link in place of each drawing. */
 export function GET() {
@@ -45,6 +54,8 @@ type Body = {
   brief?: Partial<MontageJob["brief"]>;
   rushIds?: string[];
   script?: string;
+  /** kind "plan": the changes from the statistics Antoine kept (METRI-78), by key. */
+  results?: unknown;
   // kind "caption"
   accountIds?: string[];
   draft?: string;
@@ -137,7 +148,7 @@ export async function POST(req: Request) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
 
 function captionJob(b: Body) {
@@ -171,7 +182,7 @@ function captionJob(b: Body) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
 
 /** Asks the Mac for a feed cover in the project's style. */
@@ -202,7 +213,7 @@ function coverJob(b: Body) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
 
 /** Asks the Mac for a whole post from an idea: the text of each slide and the description. */
@@ -233,7 +244,7 @@ function postJob(b: Body) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
 
 /** The voice-over a page asks for: a known provider and a voice id or name. */
@@ -284,7 +295,7 @@ function motionJob(b: Body) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
 
 /**
@@ -350,7 +361,7 @@ function videoJob(b: Body) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
 
 /** Asks the Mac to read a digital strategy or a charte (documents, a website, a pasted text) for a project. */
@@ -396,7 +407,7 @@ function brandJob(b: Body) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
 
 const TZ = process.env.TZ || "Europe/Zurich";
@@ -438,7 +449,7 @@ function assetJob(b: Body) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
 
 /**
@@ -497,7 +508,7 @@ function styleJob(b: Body) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }
 
 /** Asks the Mac for posts to plan over a period, from the digital strategy of the project. */
@@ -526,6 +537,9 @@ function planJob(b: Body) {
     .slice(-40)
     .map((p) => ({ date: dayOf(p.scheduledAt), text: p.caption.replace(/\s+/g, " ").trim().slice(0, 160) || "(sans texte)" }));
   const focus = typeof b.focus === "string" ? b.focus.replace(/\s+/g, " ").trim().slice(0, MAX_FOCUS) : "";
+  // What the statistics say (METRI-78), only the changes kept on the page; worked out again here, never taken from the page.
+  const kept = Array.isArray(b.results) ? (b.results as unknown[]).filter((k): k is string => typeof k === "string") : [];
+  const changes = kept.length ? planChanges(project.id).filter((c) => kept.includes(c.key)) : [];
   const voice = voiceOf(project.id);
   if (voice) delete voice.strategy;
   const now = new Date().toISOString();
@@ -547,6 +561,7 @@ function planJob(b: Body) {
       networks,
       accounts: accounts.map((a) => ({ network: a.network, handle: a.handle })),
       ...(focus ? { focus } : {}),
+      ...(changes.length ? { results: changes.map((c) => c.prompt), adjusted: changes.map((c) => c.text) } : {}),
       strategy: profile.strategy.trim(),
       taken,
     },
@@ -555,5 +570,5 @@ function planJob(b: Body) {
     createdAt: now,
     updatedAt: now,
   };
-  return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
+  return created(job);
 }

@@ -83,6 +83,10 @@ export type PlanRequest = {
   accounts: { network: string; handle: string }[];
   /** What Antoine wants this time (a launch, an event); empty for none. */
   focus?: string;
+  /** What the statistics of the last weeks say (METRI-78), as instructions for Claude; only the changes Antoine kept. */
+  results?: string[];
+  /** The same changes, as shown to Antoine (« Plus de carrousels, moins de posts photo »). */
+  adjusted?: string[];
   strategy: string;
   /** Posts already planned or published in and just before the period: Claude avoids the same subjects and days. */
   taken: { date: string; text: string }[];

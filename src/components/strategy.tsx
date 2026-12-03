@@ -2,7 +2,7 @@
 
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { CalendarCheck, CalendarPlus, Check, Clapperboard, Compass, FileText, GalleryHorizontalEnd, Image as ImageIcon, Lightbulb, Minus, Plus, Save, Sparkles, Trash2, Type, Video } from "lucide-react";
+import { CalendarCheck, CalendarPlus, Check, Clapperboard, Compass, FileText, GalleryHorizontalEnd, Image as ImageIcon, Lightbulb, Minus, Plus, Save, Sparkles, Trash2, TrendingUp, Type, Video } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -323,12 +323,14 @@ function PlanCard({ project, hasStrategy, ideas, save }: { project: Project; has
   const [formats, setFormats] = useState<PlanFormat[]>(["carrousel", "photo", "reel"]);
   const [focus, setFocus] = useState("");
   const [asking, setAsking] = useState(false);
+  const changes = usePlanChanges(project.id);
+  const [refused, setRefused] = useState<string[]>([]);
 
   const ask = async () => {
     if (asking) return;
     setAsking(true);
     try {
-      await montageApi<{ job: MontageJob }>("/api/montage/jobs", { method: "POST", body: JSON.stringify({ kind: "plan", projectId: project.id, from, days, count, formats, focus }) });
+      await montageApi<{ job: MontageJob }>("/api/montage/jobs", { method: "POST", body: JSON.stringify({ kind: "plan", projectId: project.id, from, days, count, formats, focus, results: (changes ?? []).map((c) => c.key).filter((k) => !refused.includes(k)) }) });
       plan.refresh();
     } catch (e) {
       toast.error("Demande impossible", { description: (e as Error).message });
@@ -418,6 +420,7 @@ function PlanCard({ project, hasStrategy, ideas, save }: { project: Project; has
               <span className="text-[12px] font-medium text-ink-2">À mettre en avant (facultatif)</span>
               <input value={focus} onChange={(e) => setFocus(e.target.value)} maxLength={MAX_FOCUS} placeholder="Par ex. le lancement du nouveau quiz, une soirée le 29 novembre" className={cn(inputClass, "h-9")} />
             </label>
+            <PlanChanges changes={changes} refused={refused} onToggle={(k) => setRefused((r) => (r.includes(k) ? r.filter((x) => x !== k) : [...r, k]))} />
             {old && <OldWorkerNote />}
             <div className="flex justify-end">
               <Button variant="primary" onClick={ask} disabled={asking || !hasStrategy || old}>
@@ -506,6 +509,12 @@ function PlanResult({ project, job, items, notes, ideas, save }: { project: Proj
           {left.length ? `Tout mettre au calendrier (${left.length})` : "Tout est au calendrier"}
         </Button>
       </div>
+      {p?.adjusted?.length ? (
+        <p className="flex items-start gap-2 text-[12.5px] text-ink-2">
+          <TrendingUp className="mt-0.5 size-3.5 shrink-0 text-accent" />
+          <span>Ajusté selon tes résultats : {p.adjusted.join(" · ")}.</span>
+        </p>
+      ) : null}
       {notes && <p className="rounded-lg bg-surface-2/70 px-3 py-2 text-[12.5px] leading-snug text-ink-2">{notes}</p>}
       <ol className="flex flex-col gap-2">
         {items.map((it, i) => {
@@ -563,6 +572,59 @@ function PlanResult({ project, job, items, notes, ideas, save }: { project: Proj
           );
         })}
       </ol>
+    </div>
+  );
+}
+
+type PlanChange = { key: string; text: string; why: string };
+
+/** What the statistics change in the next plan (METRI-78), read when the form opens. */
+function usePlanChanges(projectId: string) {
+  const [changes, setChanges] = useState<PlanChange[] | undefined>();
+  useEffect(() => {
+    let live = true;
+    setChanges(undefined);
+    fetch(`/api/projects/${encodeURIComponent(projectId)}/learnings`)
+      .then((r) => (r.ok ? r.json() : { changes: [] }))
+      .then((b: { changes?: PlanChange[] }) => live && setChanges(b.changes ?? []))
+      .catch(() => live && setChanges([]));
+    return () => {
+      live = false;
+    };
+  }, [projectId]);
+  return changes;
+}
+
+/** The changes shown before asking Claude, each one kept unless Antoine unticks it. */
+function PlanChanges({ changes, refused, onToggle }: { changes: PlanChange[] | undefined; refused: string[]; onToggle: (key: string) => void }) {
+  if (!changes) return null;
+  if (!changes.length)
+    return (
+      <p className="flex items-center gap-2 text-[12px] text-ink-3">
+        <TrendingUp className="size-3.5 shrink-0" />
+        Pas encore assez de statistiques pour ajuster le plan : Claude suit la stratégie seule.
+      </p>
+    );
+  return (
+    <div className="rounded-lg border border-line bg-surface-2/50 px-3 py-2.5">
+      <p className="flex items-center gap-2 text-[12.5px] font-medium">
+        <TrendingUp className="size-3.5 text-accent" />
+        Ajusté selon tes résultats
+        <span className="font-normal text-ink-3">· décoche ce que tu refuses</span>
+      </p>
+      <ul className="mt-2 flex flex-col gap-2">
+        {changes.map((c) => (
+          <li key={c.key}>
+            <label className="flex cursor-pointer items-start gap-2.5 text-[13px]">
+              <input type="checkbox" checked={!refused.includes(c.key)} onChange={() => onToggle(c.key)} className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]" />
+              <span className={cn("min-w-0", refused.includes(c.key) && "text-ink-3 line-through decoration-ink-3/50")}>
+                <span className="font-medium">{c.text}</span>
+                <span className="block text-[12px] text-ink-3 no-underline">{c.why}</span>
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

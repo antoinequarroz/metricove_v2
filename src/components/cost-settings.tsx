@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { type CostRates, fmtChf, fmtSeconds, RATE_FIELDS } from "@/lib/costs";
 import { useCosts } from "@/lib/use-costs";
 import { fmt } from "@/lib/utils";
+import { BudgetBar, BudgetInput } from "./budget";
 import { Button } from "./ui";
 
 const inputClass =
@@ -57,19 +58,38 @@ export function CostSection({ delay = 0 }: { delay?: number }) {
                 </span>
               </p>
               {summary.projects.length > 0 && (
-                <ul className="mt-3 flex flex-col divide-y divide-line rounded-lg border border-line">
-                  {summary.projects.map((p) => (
-                    <li key={p.id ?? "none"} className="flex items-center gap-3 px-3 py-2 text-[13px]">
-                      <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                      <span className="text-[12px] text-ink-3">
-                        {p.videos} vidéo{p.videos > 1 ? "s" : ""} · {fmtSeconds(p.seconds)}
-                      </span>
-                      <span className="tabular w-24 text-right font-medium">{fmtChf(p.chf)}</span>
-                    </li>
-                  ))}
-                </ul>
+                <>
+                  <div className="mt-4 flex items-baseline gap-3 text-[12px] text-ink-3">
+                    <span className="flex-1">Par projet</span>
+                    <span className="w-[7.5rem] text-right">Budget par mois</span>
+                  </div>
+                  <ul className="mt-1.5 flex flex-col divide-y divide-line rounded-lg border border-line">
+                    {summary.projects.map((p) => (
+                      <li key={p.id ?? "none"} className="flex items-center gap-3 px-3 py-2.5 text-[13px]">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline gap-3">
+                            <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
+                            <span className="tabular shrink-0 text-right">
+                              <span className="font-medium">{fmtChf(p.chf)}</span>
+                              {p.budget ? <span className="text-ink-3"> sur {fmtChf(p.budget)}</span> : null}
+                            </span>
+                          </div>
+                          {p.budget ? <BudgetBar chf={p.chf} budget={p.budget} className="mt-1.5" /> : null}
+                          <p className="mt-0.5 text-[12px] text-ink-3">
+                            {p.videos} vidéo{p.videos > 1 ? "s" : ""} · {fmtSeconds(p.seconds)}
+                            {p.budget && p.chf >= p.budget ? <span className="text-danger"> · générations en pause</span> : null}
+                          </p>
+                        </div>
+                        {p.id ? <BudgetInput projectId={p.id} budget={p.budget} name={p.name} /> : <span className="w-[7.5rem]" />}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-[12px] text-ink-3">
+                    Un mail part à 80 % du budget. À 100 %, les nouvelles vidéos et générations du projet attendent le mois suivant ; les publications continuent.
+                  </p>
+                </>
               )}
-              {summary.projects.length === 0 && <p className="mt-2 text-[12.5px] text-ink-3">Aucune vidéo comptée ce mois-ci pour l&apos;instant.</p>}
+              {summary.total.chf === 0 && summary.total.videos === 0 && <p className="mt-2 text-[12.5px] text-ink-3">Aucune vidéo comptée ce mois-ci pour l&apos;instant.</p>}
             </div>
 
             <form
