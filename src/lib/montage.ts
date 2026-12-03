@@ -1,6 +1,6 @@
 import type { JobUsage } from "./costs";
 import type { Look } from "./profiles";
-import type { BrandRequest, PlanRequest } from "./strategy";
+import type { BrandRequest, MonthRequest, PlanRequest } from "./strategy";
 /** Shared types for AI video editing. The contract is in docs/MONTAGE.md. */
 
 export type MontageFormat = "9:16" | "4:5" | "1:1" | "16:9";
@@ -560,7 +560,7 @@ export type MontageVersion = {
 };
 
 export type JobStatus = "queued" | "working" | "review" | "rendering" | "done" | "failed" | "cancelled";
-export type JobAction = null | "propose" | "preview" | "final" | "script" | "caption" | "cover" | "post" | "motion" | "broll" | "passage" | "brand" | "plan" | "asset" | "style";
+export type JobAction = null | "propose" | "preview" | "final" | "script" | "caption" | "cover" | "post" | "motion" | "broll" | "passage" | "brand" | "plan" | "month" | "asset" | "style";
 
 /** Oldest Mac program that makes illustrations and sound effects (kind "asset"). */
 export const ASSET_WORKER = "0.16.0";
@@ -746,6 +746,8 @@ export type MontageJob = {
   brand?: BrandRequest;
   /** kind "plan": posts Claude proposes for a period from the strategy (worker 0.14.0). */
   plan?: PlanRequest;
+  /** kind "plan", action "month": the plan of a month (METRI-75, worker 0.29.0). */
+  month?: MonthRequest;
   /** kind "asset": illustrations or sound effects Claude makes for the libraries (worker 0.16.0). */
   asset?: AssetRequest;
   /** kind "style": rules for a style drawn from resolved review notes, or a style copied from a creator's reels (worker 0.18.0). */
