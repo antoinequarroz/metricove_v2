@@ -243,6 +243,52 @@ Réponds uniquement avec le JSON demandé.`;
   return ask(cfg, prompt, BROLL_SCHEMA, cwd);
 }
 
+const PASSAGE_SCHEMA = {
+  type: "object",
+  required: ["order", "notes"],
+  properties: {
+    order: {
+      type: "array",
+      description: "Les phrases du passage dans leur nouvel ordre (ids du passage ou des prises de réserve) ; kept=false pour une phrase coupée.",
+      items: { type: "object", required: ["id", "kept"], properties: { id: { type: "string" }, kept: { type: "boolean" }, reason: { type: "string" } } },
+    },
+    cuts: wordRefs("Liste COMPLÈTE des mots coupés dans les phrases gardées du passage (ceux marqués [x] restent coupés s'ils y sont) : indices des mots."),
+    highlights: wordRefs("Liste COMPLÈTE des mots clés en couleur dans les phrases gardées du passage (ceux marqués * le restent s'ils y sont)."),
+    fixes: {
+      type: "array", description: "Mots mal transcrits (nom propre, marque) : indice du mot et orthographe juste.",
+      items: { type: "object", required: ["id", "word", "text"], properties: { id: { type: "string" }, word: { type: "integer" }, text: { type: "string" } } },
+    },
+    notes: { type: "string", description: "1 à 3 phrases en français pour Antoine : ce qui a changé dans le passage, et pourquoi." },
+  },
+};
+
+/**
+ * Retouche d'un seul passage d'un montage face cam (METRI-10) : `lines` = passageLines (phrases du passage et prises
+ * de réserve), `win` = passageWindow, `note` = la demande d'Antoine.
+ */
+export async function proposePassage(cfg, { job, win, lines, note, cwd }) {
+  const project = job.voice?.tone || job.voice?.skill ? `\nPROFIL DU PROJET (rythme, mots clés) :\n${voiceRules(job, "", { examples: false })}\n` : "";
+  const prompt = `Tu es monteur vidéo pour les réseaux sociaux. Une vidéo face caméra est déjà montée (format ${job.brief?.format || "9:16"}). Antoine a choisi le passage de ${win.range[0].toFixed(1)} s à ${win.range[1].toFixed(1)} s et veut que tu changes SEULEMENT ce passage. Le reste de la vidéo ne bouge pas.
+
+SA DEMANDE (prioritaire) : ${note || "resserre ce passage : garde la meilleure prise, coupe les hésitations"}
+
+JUSTE AVANT LE PASSAGE : ${win.before ? `« ${win.before.slice(0, 300)} »` : "(début de la vidéo)"}
+JUSTE APRÈS LE PASSAGE : ${win.after ? `« ${win.after.slice(0, 300)} »` : "(fin de la vidéo)"}
+
+PHRASES DU PASSAGE, dans l'ordre actuel (id | état | mots numérotés ; [x] = mot coupé, * = mot clé) :
+${lines.passage}
+${lines.spares ? `\nPRISES DE RÉSERVE (coupées ailleurs dans le montage ; tu peux en remettre une dans le passage si elle est meilleure) :\n${lines.spares}\n` : ""}${project}
+RÈGLES
+- order : les phrases du passage dans le nouvel ordre, chacune une seule fois, kept=true pour celles qu'on entend, kept=false (reason courte) pour les autres. Une prise de réserve n'y figure que si tu la remets.
+- Ne change que ce que la demande touche ; ce qui n'est pas concerné garde son état, ses mots coupés et ses mots clés.
+- cuts et highlights : listes complètes pour les phrases gardées du passage (reprends les [x] et * à garder).
+- Le passage doit s'enchaîner avec ce qui est juste avant et juste après.
+- N'invente aucun mot : on ne monte que ce qui a été dit. Orthographe (fixes) : seulement un nom propre mal transcrit, un mot.
+Réponds uniquement avec le JSON demandé.`;
+  log("retouche d'un passage demandée à Claude");
+  return ask(cfg, prompt, PASSAGE_SCHEMA, cwd);
+}
+
 // ─── Reel vidéo : appels en flux, outils restreints, délais (worker 0.15.0) ─────────────────────────────────────────
 
 /** Drapeaux lus par `claude --help`, par binaire : { f, until } (une lecture réussie vaut pour tout le processus). */

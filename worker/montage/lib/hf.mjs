@@ -50,7 +50,7 @@ const SIZE = { s: 0.8, m: 1, l: 1.2 };
 /**
  * Page HTML de la surcouche.
  * words : [{ w, s, e, seg, hl?, emoji? }] en secondes de la vidéo rendue ; speechEnd : fin de la parole ; dur : durée totale.
- * captions : { on, position, look, size, highlight, emoji } ; faces : { [seg]: { y0, y1 } } visage dans l'image (0..1), pour « auto ».
+ * captions : { on, position, look, size, highlight, emoji, shade } (shade: false = pas d'ombre derrière, reel vidéo) ; faces : { [seg]: { y0, y1 } } visage dans l'image (0..1), pour « auto ».
  */
 const luma = (hex) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -124,7 +124,7 @@ export function overlayPage({ W, H, fps, dur, speechEnd, words, title, endCard, 
     if (last && a - last[1] < 1.6 && last[2] === shade) last[1] = b; else blocks.push([a, b, shade]);
   }
   blocks.forEach(([a, b, shade], i) => {
-    if (shade === "none") return;
+    if (shade === "none" || captions.shade === false) return;
     a = Math.max(0, a - 0.3); b = Math.min(speechEnd, b + 0.4);
     els.push(`<div id="sh${i}" class="clip shade ${shade === "top" ? "shade-top" : "shade-bottom"}" data-start="${f(a)}" data-duration="${f(b - a)}" data-track-index="0"></div>`);
     js.push(`tl.fromTo("#sh${i}",{opacity:0},{opacity:1,duration:0.4,immediateRender:false},${f(a)}); tl.to("#sh${i}",{opacity:0,duration:0.4},${f(Math.max(a, b - 0.4))});`);

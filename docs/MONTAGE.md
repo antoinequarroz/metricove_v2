@@ -49,7 +49,7 @@ type Job = {
   projectId?: string;
   status: "queued" | "working" | "review" | "rendering" | "done" | "failed" | "cancelled";
   /** Ce que le worker doit faire maintenant (null = rien). */
-  action: null | "propose" | "preview" | "final" | "script" | "caption" | "cover" | "post" | "motion" | "broll";
+  action: null | "propose" | "preview" | "final" | "script" | "caption" | "cover" | "post" | "motion" | "broll" | "passage";
   step?: string;          // « Transcription… », affiché tel quel
   progress?: number;      // 0..1
   error?: string;
@@ -326,6 +326,8 @@ Les deux écrans de montage (face caméra : `timeline.tsx` + `review-page.tsx` ;
 
 **« Claude, propose du B-roll ici » (worker 0.13.0)** — glisser sur la piste B-roll choisit un passage (un clic seul ajoute un plan de 2 s). `PATCH /api/montage/jobs/:id` `{ brollAsk: { range: [de, à], note? }, edl }` : l'EDL à l'écran devient une version « edit », `job.brollAsk` est gardé et l'action `broll` part au Mac. Le worker donne à Claude les mots dits dans le passage (temps de timeline) et les fichiers du dossier B-roll (`proposeBroll`), garde 1 à 3 plans entièrement dans le passage, remplace ceux qui y étaient, cherche les fichiers, rend l'aperçu et l'envoie avec `POST …/versions/:n/preview` `{ upload, broll, notes }`. Si Claude échoue, l'aperçu part quand même avec une note, sans changement dans le passage.
 
+**« Claude, retouche ce passage » (METRI-10, worker 0.26.0)** — le même passage choisi sur la piste B-roll (ou « Retouche par Claude… » sur un plan choisi) avec une demande écrite. `PATCH /api/montage/jobs/:id` `{ passageAsk: { range: [de, à], note }, edl }` : l'EDL à l'écran devient une version « edit » seulement si elle diffère de la dernière, `job.passageAsk` est gardé, `minWorker` passe à 0.26.0 et l'action `passage` part au Mac. Le worker (`lib/passage.mjs`) prend les segments du premier au dernier plan gardé qui touche le passage (avec les prises coupées entre eux) et jusqu'à 40 prises coupées ailleurs en réserve ; Claude (`proposePassage`) rend le nouvel ordre du passage, ses mots coupés, ses mots clés et ses corrections de noms. Le reste de la liste ne bouge pas ; les zooms, B-roll, temps forts, bruitages et textes suivent leur phrase (par leur temps de rush), ceux posés sur une phrase retirée sont enlevés avec une note. Une nouvelle version part avec `POST …/versions` `{ edl, notes, upload }` ; si Claude échoue ou ne change rien, l'aperçu de la dernière version part avec une note (`POST …/versions/:n/preview`). `job.passageAsk` est effacé dans les deux cas.
+
 **Autre prise (A-roll)** — dans l'inspecteur d'un plan, « Autre prise » liste les passages coupés qui disent la même chose (mots en commun, `otherTakes` dans `src/lib/montage.ts`). Le choix prend la place du plan dans l'ordre du montage, avec sa vitesse ; l'ancien plan passe dans les coupés (« autre prise »). Rien à faire côté Mac.
 
 ### Reel vidéo continu (worker 0.15.0)
@@ -354,7 +356,8 @@ type ReelVideo = {
   caption?: string;          // ≤ 2200, description du post écrite avec la vidéo
   seed: number;              // uint32 : hachage de job.id (job.id + n à une régénération), fixe ensuite
   tools?: { worker?: string; hyperframes?: string };
-  captions?, voiceOver?, motionStyle?  // réservés (METRI-18, METRI-27/28), jamais lus en v1
+  captions?: { on: boolean; look?: "karaoke" | "pop" | "simple" };  // sous-titres de la voix off (METRI-18, worker 0.26.0)
+  voiceOver?, motionStyle?   // voix off (worker 0.20.0) ; motionStyle réservé (METRI-27/28)
 };
 type ReelBeat = {            // un repère de la vidéo : une idée
   id: string;                // /^[a-z][a-z0-9-]{0,23}$/ (VIDEO_BEAT_ID), stable d'une version à l'autre
@@ -371,7 +374,7 @@ type ReelBeat = {            // un repère de la vidéo : une idée
   seconds: number;           // durée voulue 1,5–10 (lire avec reelBeatSeconds)
   fixed?: boolean;           // posée à la main : gardée telle quelle
   cut?: boolean;             // coupé à la main, gardé dans le plan
-  say?: string;              // réservé METRI-18
+  say?: string;              // phrase lue par la voix off (≤ 300), reprise mot pour mot par les sous-titres
   start?: number; end?: number;  // secondes de la vidéo, écrites par le Mac seulement
 };
 type ReelMoment = {          // visuel sur mesure sur 1 à 3 temps forts consécutifs (sans limite pour behind)
@@ -708,6 +711,17 @@ vérification, le Mac fait lire chaque phrase (`POST /api/audio/tts`, cache `voi
 ~/Movies/Metricove/voix-cache), allonge le temps fort à phrase + 0,6 s au moins (`fixed`), puis au mixage
 (lib/reel/narration.mjs) pose chaque phrase 0,15 s après le début de son temps fort, baisse la musique dessous
 (sidechaincompress, musique à la moitié du volume choisi) et normalise à −14 LUFS.
+
+**Sous-titres de la voix off (METRI-18, worker 0.26.0).** `motion.captions { on, look? }` (seulement avec une voix off,
+`cleanReelCaptions`) → `video.captions` ; `minWorker` monte à `CAPTIONS_WORKER` (0.26.0). La réclamation d'un job vidéo
+sous-titré ajoute `theme` (themeOf) et `style` (captionsOf) : les mêmes que les montages face cam du projet. Après le
+rendu de l'image muette, le Mac (lib/reel/captions.mjs) pose les mots de chaque `say` sur le temps où la voix parle
+(même placement que le mixage, `voicePlace` : départ 0,15 s après le temps fort, accélération ×1,2 au plus ; silences
+du début et de la fin mesurés par silencedetect ; mots répartis selon leurs lettres et la ponctuation), rend la
+surcouche hf.mjs (police, couleurs, look et taille du style ; toujours en bas, dans CAPS_BAND, sans ombre de fond ni
+emoji ; `look` de la page par-dessus) et l'incruste (libx264 crf 18, 10 Mb/s au plus). Une panne laisse la vidéo sans
+sous-titres, avec une note. Studio : interrupteur « Sous-titres » sous la voix off (activé par défaut) et choix de
+l'animation (« Comme les sous-titres du projet » par défaut).
 
 **Par style de projet (worker 0.21.0).** Un style peut porter `media` `{ voice?, voiceOn?, musicProvider?, musicStyle?,
 claudeModel?, claudeEffort? }` (Ressources → Styles, « Voix, musique et Claude des vidéos »). Ordre : choix de la vidéo,

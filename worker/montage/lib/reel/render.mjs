@@ -20,6 +20,7 @@ import { reviewSchema, reviewPrompt } from "./prompt.mjs";
 import { FPS, W, H, TOOLS, CODE, RHYTHM } from "./vocab.mjs";
 import { STEP } from "./progress.mjs";
 import { speakBeats, fitVoice, narrationMix, composeForVideo } from "./narration.mjs";
+import { burnCaptions, captionsOfVideo } from "./captions.mjs";
 import { signatureMix } from "./sig-mix.mjs";
 
 /** Réglages du reel (config.json → reel), avec leurs valeurs par défaut. */
@@ -69,7 +70,7 @@ export async function toolchain(cfg, { claude = true, env = process.env } = {}) 
 }
 
 /** Les appels extérieurs de produce() (moteur, HyperFrames, Claude) et la vérification des outils (handleVideo) : remplaçables dans les tests de la chaîne. */
-export const io = { stagePage, lint: HF.lint, check: HF.check, snapshot: HF.snapshot, render: HF.render, askStream, claudeFlags, toolchain };
+export const io = { stagePage, lint: HF.lint, check: HF.check, snapshot: HF.snapshot, render: HF.render, askStream, claudeFlags, toolchain, burnCaptions };
 
 /**
  * Les raisons écrites pour Antoine dans les notes de la version (sans jargon) ; le détail technique va au journal et
@@ -502,8 +503,11 @@ export async function produce(cfg, ctx) {
   // Engine 2 : le son suit la grille du tempo de la page rendue (fpb, bruitages, moment fort).
   const sig = Number(st.plan.video?.engine) === 2 && st.stage.fpb ? st.stage : null;
   if (st.plan.track === "gen") st.plan = await composeForVideo(api, st.plan, D, { signal, notes, music: job?.music, ...(sig ? { tempo: { bpm: (FPS * 60) / sig.fpb, drop: sig.drop } } : {}) });
-  const fin = await finish(cfg, st.plan, silent, out, D, notes, signal, { clips, marks: st.stage.marks, sig });
+  // Sous-titres de la voix off (METRI-18) : posés sur l'image muette, avant le son.
+  const picture = captionsOfVideo(st.plan.video) && clips.size ? await io.burnCaptions(cfg, { job, video: st.plan.video, clips, marks: st.stage.marks, duration: D, src: silent, dir: ctx.dir, signal, notes }) : silent;
+  const fin = await finish(cfg, st.plan, picture, out, D, notes, signal, { clips, marks: st.stage.marks, sig });
   rmSync(silent, { force: true });
+  if (picture !== silent) rmSync(picture, { force: true });
   await probe(out, D, signal);
   P.fraction(1);
 

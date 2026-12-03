@@ -6,7 +6,7 @@ import { AlertTriangle, ChevronDown, Clapperboard, Lightbulb, Loader2, Newspaper
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { isVideoJob, MAX_DIRECTION, REEL_VIDEO, reelSettle, type MontageJob, type MontageVersion, type ReelSource } from "@/lib/montage";
+import { isVideoJob, MAX_DIRECTION, REEL_CAPTION_LOOKS, REEL_VIDEO, reelSettle, type MontageJob, type MontageVersion, type ReelCaptions, type ReelSource } from "@/lib/montage";
 import { lookOf, PRESETS, sameLook, type Look } from "@/lib/profiles";
 import { useStore } from "@/lib/store";
 import { useProfiles } from "@/lib/use-profiles";
@@ -39,6 +39,8 @@ type Draft = {
   direction: string;
   /** Voice-over: on, and the voice (the default one of Réglages when left out). */
   voice: VoiceChoice;
+  /** Subtitles of the voice-over (METRI-18): on, and how the words appear ("" = the project's subtitle look). */
+  captions: { on: boolean; look: ReelCaptions["look"] | "" };
   /** The Claude model of this video ("" = the one of Réglages). */
   model: string;
   /** The thinking effort of this video ("" = the one of Réglages). */
@@ -49,7 +51,7 @@ type Stored = { draft: Draft & { look?: Look; logo?: boolean; profileId?: string
 
 const KEY = "metricove-reel-video-v1";
 const DAY = 24 * 3600_000;
-const EMPTY: Draft = { request: "", source: "idea", seconds: null, pace: null, music: true, track: "", direction: "", voice: { on: false }, model: "", effort: "" };
+const EMPTY: Draft = { request: "", source: "idea", seconds: null, pace: null, music: true, track: "", direction: "", voice: { on: false }, captions: { on: true, look: "" }, model: "", effort: "" };
 const STARTER_LOOK: Look = PRESETS[0].look;
 /** The old editor of reels made of scenes, kept for a Mac that cannot make videos yet. */
 const LEGACY = "/videos/studio/anime?editeur=scenes";
@@ -101,6 +103,7 @@ function cleanDraft(d: Partial<Draft> | undefined): Draft {
     track: typeof d?.track === "string" ? d.track.slice(0, 200) : "",
     direction: typeof d?.direction === "string" ? d.direction.slice(0, MAX_DIRECTION) : "",
     voice: d?.voice && typeof d.voice === "object" ? { on: d.voice.on === true, ...(d.voice.provider === "elevenlabs" || d.voice.provider === "google" ? { provider: d.voice.provider } : {}), ...(typeof d.voice.voiceId === "string" ? { voiceId: d.voice.voiceId.slice(0, 100) } : {}), ...(typeof d.voice.name === "string" ? { name: d.voice.name.slice(0, 100) } : {}) } : { on: false },
+    captions: { on: d?.captions?.on !== false, look: REEL_CAPTION_LOOKS.find((l) => l === d?.captions?.look) ?? "" },
     model: cleanModel(d?.model),
     effort: cleanEffort(d?.effort),
   };
@@ -385,6 +388,7 @@ export function ReelStudio() {
           music: draft.music,
           track: draft.music && draft.track ? draft.track : undefined,
           voice: voiceOfChoice(draft.voice, audio),
+          captions: voiceOfChoice(draft.voice, audio) && draft.captions.on ? { on: true, ...(draft.captions.look ? { look: draft.captions.look } : {}) } : undefined,
           model: draft.model || undefined,
           effort: draft.effort || undefined,
           // Whether a logo shows; the image itself is the one of the project's profile, which the Mac gets.
@@ -419,7 +423,7 @@ export function ReelStudio() {
     const m = j.motion;
     if (!m?.request) return null;
     const before = draftNow.current;
-    setDraft(cleanDraft({ request: m.request, source: m.source, seconds: m.seconds ?? null, pace: m.pace ?? null, direction: m.direction ?? "", music: m.music, track: m.track ?? "", voice: m.voice ? { on: true, ...m.voice } : { on: false }, model: j.model ?? "", effort: j.effort ?? "" }));
+    setDraft(cleanDraft({ request: m.request, source: m.source, seconds: m.seconds ?? null, pace: m.pace ?? null, direction: m.direction ?? "", music: m.music, track: m.track ?? "", voice: m.voice ? { on: true, ...m.voice } : { on: false }, captions: { on: !m.voice || m.captions?.on === true, look: m.captions?.look ?? "" }, model: j.model ?? "", effort: j.effort ?? "" }));
     return before.request.trim() && before.request.trim() !== m.request.trim() ? before : null;
   };
   const draftBack = (before: Draft | null) => (before ? { action: { label: "Reprendre mon brouillon", onClick: () => setDraft(before) } } : {});
@@ -652,6 +656,26 @@ export function ReelStudio() {
                           {draft.voice.on ? "Une voix lit la vidéo" : "Sans voix"}
                         </span>
                         <VoiceOverFields value={draft.voice} onChange={(voice) => patch({ voice })} audio={audio} />
+                        {draft.voice.on && (
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <span className="flex items-center gap-2 text-[12.5px] text-ink-2">
+                              <Switch on={draft.captions.on} onChange={(on) => patch({ captions: { ...draft.captions, on } })} label="Sous-titres" />
+                              {draft.captions.on ? "Sous-titres de la voix" : "Sans sous-titres"}
+                            </span>
+                            <select
+                              aria-label="Animation des sous-titres"
+                              value={draft.captions.look ?? ""}
+                              disabled={!draft.captions.on}
+                              onChange={(e) => patch({ captions: { ...draft.captions, look: REEL_CAPTION_LOOKS.find((l) => l === e.target.value) ?? "" } })}
+                              className={cn(inputClass, "h-9 min-w-0 flex-1 disabled:opacity-50")}
+                            >
+                              <option value="">Comme les sous-titres du projet</option>
+                              <option value="karaoke">Karaoké : le mot dit en couleur</option>
+                              <option value="pop">Pop : mot par mot</option>
+                              <option value="simple">Simple : la ligne entière</option>
+                            </select>
+                          </div>
+                        )}
                       </div>
                     </Setting>
                     <Setting
