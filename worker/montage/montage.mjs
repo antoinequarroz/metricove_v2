@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { claudeAuth, loadConfig, log, sleep, run, freeGb, ensureDir, home, HERE } from "./lib/util.mjs";
+import { claudeAuth, withJobClaude, loadConfig, log, sleep, run, freeGb, ensureDir, home, HERE } from "./lib/util.mjs";
 import { Api } from "./lib/api.mjs";
 import { scan } from "./lib/rushes.mjs";
 import { handle, sweepRuns } from "./lib/jobs.mjs";
@@ -25,7 +25,7 @@ import { stagePage } from "./lib/reel/stage.mjs";
 import { speedOf, learnStats, readStats, statsFile } from "./lib/reel/progress.mjs";
 import { FPS, GSAP } from "./lib/reel/vocab.mjs";
 
-const VERSION = "0.27.0";
+const VERSION = "0.28.0";
 const argv = new Set(process.argv.slice(2));
 const cfg = loadConfig();
 const auth = claudeAuth(cfg);
@@ -68,7 +68,8 @@ async function check() {
     }
     rmSync(dir, { recursive: true, force: true });
   } catch (e) { ok(false, `hyperframes sur la fixture : ${e.message}`); }
-  if (auth.mode !== "auto") ok(auth.ready, `connexion de Claude : ${auth.mode === "account" ? "abonnement (CLAUDE_CODE_OAUTH_TOKEN)" : "clé API (ANTHROPIC_API_KEY)"}`);
+  if (auth.mode === "app") ok(true, `connexion de Claude : donnée par Metricove avec chaque tâche (Réglages → Machines de rendu)${auth.local ? ", sinon celle de cette machine" : ""}`);
+  else if (auth.mode !== "auto") ok(auth.ready, `connexion de Claude : ${auth.mode === "account" ? "abonnement (CLAUDE_CODE_OAUTH_TOKEN)" : "clé API (ANTHROPIC_API_KEY)"}`);
   const f = await claudeFlags(cfg);
   ok(f.found && f.restricted && f.tools && f.stream, f.found ? `claude : --restricted, --tools, stream-json${f.missing.length ? ` (manque ${f.missing.join(", ")} : mets Claude Code à jour)` : ""}` : "claude introuvable");
   if (cfg.reel?.restricted === false) warn("reel.restricted = false : Claude refuse le mode restreint sur ce Mac, les vidéos s'écrivent par l'ancien appel, sans relecture en images (lance « claude » puis /login, puis --setup-reel)");
@@ -274,6 +275,7 @@ async function loop() {
   // Dans le cloud (METRI-66) : ni inventaire des rushes (il remplacerait celui du Mac), ni musiques, ni B-roll. Et pas de
   // tâche réclamée sans connexion à Claude : elle échouerait au lieu d'aller au Mac.
   if (CLOUD && !auth.ready) throw new Error(`Connexion de Claude absente (mode ${auth.mode}) : voir docker/README.md.`);
+  if (auth.mode === "app") log(`connexion de Claude : donnée par Metricove avec chaque tâche${auth.local ? ", sinon celle de cette machine" : " (cette machine n'en a pas)"}`);
   takeLock();
   // Verrou pris : aucun autre worker ne tourne, les dossiers de passages vidéo qui restent sont des restes d'un arrêt.
   sweepRuns(cfg);
@@ -302,12 +304,17 @@ async function loop() {
         if (brollKey !== sentBroll || Date.now() - brollAt > 600_000) brolls = list;
       } catch { /* dossier illisible : la page garde sa liste */ }
       // La vitesse apprise de ce Mac (ms par image, durée d'écriture) : le site en tire « prête dans environ N min ».
-      const claimed = await api.claim(VERSION, tracks, brolls, speedOf(cfg));
+      const claimed = await api.claim(VERSION, tracks, brolls, speedOf(cfg), auth.mode === "app" ? { claude: auth.local ? "local" : "none" } : {});
+      // Les clés de la tâche (METRI-69) : retirées de la réponse tout de suite (jamais dans un log ni dans un fichier),
+      // gardées en mémoire le temps de cette tâche.
+      const secrets = claimed?.secrets;
+      if (claimed) delete claimed.secrets;
       if (tracks) { sentTracks = tracks.join("\n"); sentAt = Date.now(); }
       if (brolls) { sentBroll = brollKey; brollAt = Date.now(); }
       if (claimed?.job) {
         log(`tâche « ${claimed.job.title} » → ${claimed.action}`);
-        await handle(api, cfg, claimed);
+        if (secrets?.claude) log("connexion de Claude reçue de Metricove pour cette tâche");
+        await withJobClaude(secrets?.claude, () => handle(api, cfg, claimed));
         lastScan = 0;
         if (argv.has("--once")) return;
         continue;

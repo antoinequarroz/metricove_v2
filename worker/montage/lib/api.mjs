@@ -86,8 +86,10 @@ export class Api {
    * `speed` : { frameMs, writeS } appris par le Mac (reel vidéo) ; le site en tire « prête dans environ 5 min ».
    * Le worker cloud a sa propre adresse : un site d'avant METRI-66 répond 404 au lieu de le prendre pour le Mac.
    */
-  claim(version, tracks, brolls, speed) {
-    if (this.cloud) return this.req("POST", "/api/montage/worker/cloud", { json: { version, ...(speed ? { speed } : {}) } });
+  claim(version, tracks, brolls, speed, { claude } = {}) {
+    // `claude` (METRI-69) : "local" si la machine a sa propre connexion de Claude, "none" sinon (le site ne lui confie
+    // alors une tâche que s'il a une clé à lui donner).
+    if (this.cloud) return this.req("POST", "/api/montage/worker/cloud", { json: { version, ...(speed ? { speed } : {}), ...(claude ? { claude } : {}) } });
     return this.req("POST", "/api/montage/worker/claim", { json: { worker: "mac", version, ...(tracks ? { tracks } : {}), ...(brolls ? { brolls } : {}), ...(speed ? { speed } : {}) } });
   }
   patch(id, data) { return this.req("PATCH", `/api/montage/jobs/${id}`, { json: data }); }

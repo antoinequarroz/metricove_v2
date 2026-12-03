@@ -12,6 +12,7 @@ import { AudioSection, ModelSection } from "./audio-settings";
 import { CostSection } from "./cost-settings";
 import { MailSection } from "./mail-settings";
 import { StyleProfiles } from "./style-profiles";
+import { WorkerSection } from "./worker-settings";
 import { Button } from "./ui";
 
 type Overview = {
@@ -102,6 +103,7 @@ export function SettingsPage() {
               <ModelSection delay={40} />
               <AudioSection delay={50} />
               {overview && <PexelsSection on={!!overview.pexels} fromEnv={!!overview.pexelsFromEnv} onChanged={load} />}
+              <WorkerSection delay={60} />
               <div id="styles" className="scroll-mt-4">
                 <Section title="Styles" hint="Les styles (charte, ton de Claude, motion des reels, musique) se règlent maintenant dans chaque projet.">
                   <StyleProfiles />
