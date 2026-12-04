@@ -8,7 +8,9 @@ import { Button } from "./ui";
 
 type Token = { id: string; name: string; kind: "cloud" | "mac"; hint: string; createdAt: string; lastUsedAt?: string; revokedAt?: string };
 type Claude = { set: false } | { set: true; mode: "account" | "api-key"; hint: string; updatedAt: string };
-type Overview = { tokens: Token[]; claude: Claude };
+type AiMachineView = { machine: "mac" | "cloud"; state: "ok" | "auth" | "limit" | "unknown"; okAt?: string; error?: { at: string; kind: "auth" | "limit"; text: string } };
+type AiStatus = { machines: AiMachineView[]; summary: { state: AiMachineView["state"]; label: string } };
+type Overview = { tokens: Token[]; claude: Claude; ai?: AiStatus };
 
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
@@ -48,12 +50,60 @@ export function WorkerSection({ delay = 0 }: { delay?: number }) {
           <p className="p-4 text-[13px] text-ink-3">{failed ? `Illisible : ${failed}` : "Lecture…"}</p>
         ) : (
           <>
+            {data.ai && <ClaudeStatus ai={data.ai} />}
             <ClaudeConnection claude={data.claude} onChanged={(claude) => setData((d) => (d ? { ...d, claude } : d))} />
             <Tokens tokens={data.tokens} reload={load} />
           </>
         )}
       </div>
     </section>
+  );
+}
+
+const STATE_TEXT: Record<AiMachineView["state"], string> = {
+  ok: "Connecté",
+  limit: "Limite de l'abonnement atteinte",
+  auth: "Connexion refusée",
+  unknown: "Pas encore utilisé",
+};
+
+/**
+ * State of the connection of Claude (METRI-24), per machine, as the last jobs show it: the last time Claude answered,
+ * and the last refused login or reached limit. Nothing is called to find out: the next job that uses Claude tells.
+ */
+function ClaudeStatus({ ai }: { ai: AiStatus }) {
+  return (
+    <div id="claude-status" className="flex flex-col gap-2.5 border-b border-line p-4">
+      <span className="text-[12.5px] font-medium text-ink-2">État de Claude</span>
+      <ul className="flex flex-col gap-2" aria-label="État de la connexion de Claude">
+        {ai.machines.map((m) => (
+          <li key={m.machine} className="flex flex-col gap-1 text-[12.5px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={cn("size-2 shrink-0 rounded-full", m.state === "ok" ? "bg-ok" : m.state === "unknown" ? "bg-line-strong" : m.state === "limit" ? "bg-warn" : "bg-danger")} />
+              <span className="font-medium">{m.machine === "mac" ? "Mac" : "Cloud"}</span>
+              <span className={cn(m.state === "auth" ? "text-danger" : m.state === "limit" ? "text-warn" : "text-ink-2")}>{STATE_TEXT[m.state]}</span>
+              {m.okAt && <span className="text-ink-3">· a répondu le {when(m.okAt)}</span>}
+            </div>
+            {m.error && (
+              <p className="pl-4 text-ink-3">
+                {when(m.error.at)} : {m.error.text}
+                {/[.!?…]$/.test(m.error.text) ? "" : "."}
+                {m.error.kind === "auth"
+                  ? m.machine === "mac"
+                    ? /\/login/.test(m.error.text)
+                      ? ""
+                      : " Sur le Mac, lance « claude » dans un terminal puis /login."
+                    : " Colle une nouvelle connexion ci-dessous."
+                  : /limite/i.test(m.error.text)
+                    ? ""
+                    : " Les vidéos reprennent quand la limite se réinitialise."}
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="text-[12px] text-ink-3">D&apos;après les dernières vidéos : le prochain montage qui appelle Claude met cet état à jour.</p>
+    </div>
   );
 }
 

@@ -130,6 +130,7 @@ function Sidebar({ suite }: { suite: SuiteApp[] }) {
   const setCommandOpen = useStore((s) => s.setCommandOpen);
   const publisher = useStore((s) => s.publisher);
   const integrations = useStore((s) => s.integrations);
+  const ai = useStore((s) => s.ai);
   const unused = media.filter((m) => !posts.some((p) => postMediaIds(p).includes(m.id))).length;
   // Posts of the active project waiting for a decision.
   const toReview = posts.filter((p) => p.status === "review" && p.accountIds.some((id) => accounts.some((a) => a.id === id))).length;
@@ -250,7 +251,7 @@ function Sidebar({ suite }: { suite: SuiteApp[] }) {
       <div className="mt-auto flex flex-col gap-1.5 rounded-xl border border-line bg-surface/60 p-2.5">
         <Integration name={publisher.name === "demo" ? "Publication" : publisher.label} detail={publisher.ready ? (publisher.detail ?? "") : "À configurer"} ok={publisher.ready} warn={publisher.name === "demo"} />
         <Integration name="Hermes · treg" detail={integrations.hermes ? "antoine-vps" : "À configurer"} ok={integrations.hermes} />
-        <Integration name="Claude Code" detail={integrations.inbox ? "Dossier surveillé" : "Envoi par API"} ok />
+        <Integration name="Claude" detail={ai.label} ok={ai.state === "ok"} title={`${ai.label} · ${integrations.inbox ? "dossier surveillé" : "envoi par API"} · détails dans Réglages`} />
         <div className="mt-1 flex items-center gap-1.5 text-[11px] text-ink-3">
           <Kbd>⌘</Kbd>
           <Kbd>K</Kbd>
@@ -314,9 +315,9 @@ function MobileBar({ suite }: { suite: SuiteApp[] }) {
   );
 }
 
-function Integration({ name, detail, ok, warn }: { name: string; detail: string; ok?: boolean; warn?: boolean }) {
+function Integration({ name, detail, ok, warn, title }: { name: string; detail: string; ok?: boolean; warn?: boolean; title?: string }) {
   return (
-    <div className="flex items-center gap-2 text-[12px]" title={detail}>
+    <div className="flex items-center gap-2 text-[12px]" title={title ?? detail}>
       <span className={cn("size-1.5 shrink-0 rounded-full", ok && !warn ? "bg-ok shadow-[0_0_0_3px_color-mix(in_oklab,var(--ok)_18%,transparent)]" : "bg-warn")} />
       <span className="shrink-0 font-medium">{name}</span>
       <span className="ml-auto truncate text-ink-3">{detail}</span>

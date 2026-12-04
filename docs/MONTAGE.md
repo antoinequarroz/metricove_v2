@@ -903,3 +903,23 @@ Une transition dure un temps de la grille ; celle de la première scène est ign
 ## Worker cloud (METRI-66)
 
 `POST /api/montage/worker/cloud { version, speed? }` avec l'en-tête `X-Metricove-Worker: cloud` : même réponse que `worker/claim`, mais seulement pour les reels vidéo que le cloud peut faire (ni rush, ni musique du dossier du Mac). Le Mac les lui laisse tant qu'il est là, 10 min au plus, et les reprend après deux essais sans fin, ou dès que le cloud signale un échec (une seule reprise : un échec sur le Mac reste définitif). `rushes/scan` répond 403 à cet en-tête. `GET /api/montage` donne `worker.cloud`. Règles : `claimJob` et `cloudable` (src/server/montage.ts), essai : `worker/montage/test/cloud-queue.mjs`, image : `worker/montage/docker/README.md`.
+
+## État de la connexion de Claude (METRI-24)
+
+Réglages → IA et vidéos → Machines de rendu montre, pour le Mac et pour le cloud (le cloud seulement s'il a déjà
+appelé Claude ou si une connexion est enregistrée), si Claude répond, la dernière fois qu'il a répondu et la dernière
+connexion refusée ou limite atteinte. La même chose, résumée, est en bas à gauche de la barre latérale (ligne
+« Claude ») : le pire état l'emporte (connexion refusée, puis limite, puis connecté ; « Pas encore utilisé » au départ).
+
+Rien n'appelle Claude pour le savoir : l'état vient des jobs, sans changement du worker.
+
+- Un `PATCH /api/montage/jobs/:id` `{ usage }` avec `claudeCalls > 0` : Claude a répondu sur cette machine
+  (`x-metricove-worker: cloud` ou Mac). Écrit au plus une fois par minute quand tout va bien.
+- Un `PATCH { status: "failed", error }` dont l'erreur parle de la connexion de Claude (`aiTroubleOf` dans
+  `src/lib/ai-status.ts` : les messages de `worker/montage/lib/claude.mjs` et ceux de Claude en anglais) : connexion
+  refusée ou limite atteinte. Gardé même quand l'écriture arrive d'un run fini (409). Une erreur de rendu, de réseau ou
+  autre ne change rien. La fin de la limite donnée par Claude (`…|<epoch>`) est écrite en heure de Zurich.
+- Enregistrer ou retirer la connexion de Claude dans Réglages efface le refus du cloud : le prochain job dira.
+
+Stocké dans le réglage `aiStatus` (global, pas par espace). Lu par `/api/state` (`ai`, le résumé) et
+`GET /api/settings/workers` (`ai`, par machine). Tests : `node --test src/lib/ai-status.test.ts`.
