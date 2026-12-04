@@ -9,12 +9,13 @@ import { cleanLook, starterProfile } from "@/lib/profiles";
 import { captionsOf, profileOf, styleIdOf, voiceOf } from "@/server/profiles";
 import { DEFAULT_STYLE } from "@/lib/profiles";
 import { atLeast } from "@/lib/worker-version";
-import { cleanMonthPlan, MAX_FOCUS, MAX_MONTH_ASK, MAX_PLAN_ITEMS, MAX_SOURCE_TEXT, MAX_SOURCES, MONTH_WORKER, monthPlanLines, PLAN_DAYS, PLAN_FORMATS, type PlanFormat, type SourceFile } from "@/lib/strategy";
+import { cleanMonthPlan, MAX_MONTH_ASK, MAX_SOURCE_TEXT, MAX_SOURCES, MONTH_WORKER, PLAN_DAYS, type PlanFormat, type SourceFile } from "@/lib/strategy";
 import { sourceFile } from "@/server/sources";
 import { listNotes } from "@/server/review-notes";
 import { budgetBlock } from "@/server/costs";
 import { planChanges } from "@/server/learnings";
-import { isMonth, monthPlanOf, networkActivity, nextMonth, projectNetworks, thisMonth } from "@/server/month-plan";
+import { isMonth, networkActivity, nextMonth, projectNetworks, thisMonth } from "@/server/month-plan";
+import { buildPlanJob, dayOf } from "@/server/plan-job";
 
 export const dynamic = "force-dynamic";
 
@@ -422,8 +423,6 @@ function brandJob(b: Body) {
   return created(job);
 }
 
-const TZ = process.env.TZ || "Europe/Zurich";
-const dayOf = (iso: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: TZ });
 
 /** Asks the Mac for illustrations or sound effects for the libraries, in the colors of a style. */
 function assetJob(b: Body) {
@@ -573,67 +572,15 @@ function monthJob(b: Body) {
 function planJob(b: Body) {
   const project = listProjects().find((p) => p.id === b.projectId);
   if (!project) return NextResponse.json({ error: "Choisis le projet" }, { status: 400 });
-  const profile = profileOf(project);
-  if (!profile.strategy.trim()) return NextResponse.json({ error: "Ajoute d'abord la stratégie digitale du projet" }, { status: 400 });
   const today = dayOf(new Date().toISOString());
-  const from = typeof b.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.from) && b.from >= today ? b.from : today;
-  const days = PLAN_DAYS.find((d) => d === Number(b.days)) ?? 7;
-  const count = Math.min(MAX_PLAN_ITEMS, Math.max(1, Math.round(Number(b.count) || 5)));
-  const formats = PLAN_FORMATS.map((f) => f.value).filter((f) => Array.isArray(b.formats) && (b.formats as unknown[]).includes(f)) as PlanFormat[];
-  const accounts = listAccounts().filter((a) => project.accountIds.includes(a.id));
-  const networks = NETWORK_ORDER.filter((n: Network) => accounts.some((a) => a.network === n));
-  // What is already planned in the period, and the two weeks before it: Claude avoids repeating them.
-  const start = new Date(`${from}T00:00:00Z`).getTime() - 14 * 86_400_000;
-  const end = new Date(`${from}T00:00:00Z`).getTime() + (days + 1) * 86_400_000;
-  const taken = listPosts()
-    .filter((p) => p.status !== "failed" && p.accountIds.some((id) => project.accountIds.includes(id)))
-    .filter((p) => {
-      const t = new Date(p.scheduledAt).getTime();
-      return t >= start && t < end;
-    })
-    .sort((x, y) => x.scheduledAt.localeCompare(y.scheduledAt))
-    .slice(-40)
-    .map((p) => ({ date: dayOf(p.scheduledAt), text: p.caption.replace(/\s+/g, " ").trim().slice(0, 160) || "(sans texte)" }));
-  const focus = typeof b.focus === "string" ? b.focus.replace(/\s+/g, " ").trim().slice(0, MAX_FOCUS) : "";
-  // What the statistics say (METRI-78), only the changes kept on the page; worked out again here, never taken from the page.
-  const kept = Array.isArray(b.results) ? (b.results as unknown[]).filter((k): k is string => typeof k === "string") : [];
-  const changes = kept.length ? planChanges(project.id).filter((c) => kept.includes(c.key)) : [];
-  // The accepted plan of the month the period starts in (METRI-75): its themes and rhythm guide the posts.
-  const month = monthPlanOf(project.id, from.slice(0, 7));
-  const voice = voiceOf(project.id);
-  if (voice) delete voice.strategy;
-  const now = new Date().toISOString();
-  const job: MontageJob = {
-    id: crypto.randomUUID(),
-    kind: "plan",
-    title: `Plan de contenu : ${project.name}`.slice(0, 120),
-    projectId: project.id,
-    voice,
-    status: "queued",
-    action: "plan",
-    brief: { format: "4:5" },
-    plan: {
-      project: project.name,
-      from,
-      days,
-      count,
-      formats: formats.length ? formats : ["carrousel", "photo", "reel"],
-      networks,
-      accounts: accounts.map((a) => ({ network: a.network, handle: a.handle })),
-      ...(focus ? { focus } : {}),
-      ...(changes.length || month
-        ? {
-            results: [...(month ? monthPlanLines(month) : []), ...changes.map((c) => c.prompt)],
-            adjusted: [...(month ? ["Suit le plan du mois"] : []), ...changes.map((c) => c.text)],
-          }
-        : {}),
-      strategy: profile.strategy.trim(),
-      taken,
-    },
-    rushIds: [],
-    versions: [],
-    createdAt: now,
-    updatedAt: now,
-  };
+  const job = buildPlanJob(project, {
+    from: typeof b.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.from) && b.from >= today ? b.from : today,
+    days: PLAN_DAYS.find((d) => d === Number(b.days)) ?? 7,
+    count: Number(b.count) || 5,
+    formats: (Array.isArray(b.formats) ? b.formats : []) as PlanFormat[],
+    focus: typeof b.focus === "string" ? b.focus : "",
+    results: Array.isArray(b.results) ? (b.results as unknown[]).filter((k): k is string => typeof k === "string") : [],
+  });
+  if (typeof job === "string") return NextResponse.json({ error: job }, { status: 400 });
   return created(job);
 }

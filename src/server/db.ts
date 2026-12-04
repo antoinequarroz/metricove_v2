@@ -398,7 +398,7 @@ function writePost(p: Post) {
       format: p.format === "story" ? "story" : null,
       preparedBy: p.preparedBy ?? null,
       createdAt: p.createdAt ?? new Date().toISOString(),
-      review: p.review && (p.review.notes.length || p.review.versions.length || p.review.remake) ? JSON.stringify(p.review) : null,
+      review: p.review && (p.review.notes.length || p.review.versions.length || p.review.remake || p.review.idea) ? JSON.stringify(p.review) : null,
       attempts: p.attempts ?? null,
       retryAt: p.retryAt ?? null,
       alertedAt: p.alertedAt ?? null,

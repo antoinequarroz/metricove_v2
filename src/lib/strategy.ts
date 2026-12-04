@@ -90,6 +90,8 @@ export type PlanRequest = {
   strategy: string;
   /** Posts already planned or published in and just before the period: Claude avoids the same subjects and days. */
   taken: { date: string; text: string }[];
+  /** Idées du lundi (METRI-76): the result becomes posts in « À valider » by itself, nobody picks them on the page. */
+  weekly?: boolean;
   result?: { items: PlanItem[]; notes: string };
 };
 

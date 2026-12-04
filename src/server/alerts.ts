@@ -1,7 +1,8 @@
 import "server-only";
 import { NETWORKS } from "@/lib/networks";
 import type { Post } from "@/lib/types";
-import { getPost, getSetting, listAccounts, listPosts, savePost, setSetting } from "./db";
+import { getPost, getSetting, listAccounts, listPosts, listProjects, savePost, setSetting } from "./db";
+import { weeklyIdeasOf } from "./weekly-ideas";
 import { appUrl, mailLayout, mailReady, mailSettings, sendMail } from "./mailer";
 import { cloudable, listJobs, workerStatus } from "./montage";
 import { budgetsOf, costSummary } from "./costs";
@@ -130,6 +131,15 @@ export function buildDigest(now = new Date()) {
     blocks.push({
       heading: `${toReview.length} post${toReview.length > 1 ? "s attendent" : " attend"} ton feu vert`,
       lines: toReview.slice(0, 5).map((p) => `${when(p.scheduledAt)} · ${firstLine(p)}`).concat(toReview.length > 5 ? [`et ${toReview.length - 5} autre${toReview.length - 5 > 1 ? "s" : ""}`] : []),
+    });
+  // Idées du lundi (METRI-76): the weeks filled this morning.
+  const weeks = listProjects()
+    .map((p) => ({ p, w: weeklyIdeasOf(p.id) }))
+    .filter(({ w }) => w.on && w.lastAt && zurich(new Date(w.lastAt)).day === today && (w.lastCount || w.lastError));
+  if (weeks.length)
+    blocks.push({
+      heading: "Idées de la semaine",
+      lines: weeks.map(({ p, w }) => (w.lastCount ? `${p.name} : ${w.lastCount} post${w.lastCount > 1 ? "s préparés" : " préparé"}, à valider.` : `${p.name} : rien de préparé (${w.lastError}).`)),
     });
   if (failed.length) blocks.push({ heading: `${failed.length} en échec`, lines: failed.slice(0, 5).map((p) => `${firstLine(p)}${p.retryAt ? " (nouvel essai prévu)" : ""}`) });
   blocks.push({ heading: "Hier", lines: [yPublished.length ? `${yPublished.length} publié${yPublished.length > 1 ? "s" : ""}.` : "Rien de publié."] });

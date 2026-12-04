@@ -1,7 +1,7 @@
 "use client";
 
 import { Menu } from "@base-ui-components/react/menu";
-import { AlertTriangle, BookmarkPlus, Check, ChevronDown, Clock, History, ListChecks, Loader2, MessageSquare, Pencil, Sparkles, Trash2, TrendingUp } from "lucide-react";
+import { AlertTriangle, BookmarkPlus, Check, ChevronDown, Clapperboard, Clock, History, Lightbulb, ListChecks, Loader2, MessageSquare, Pencil, Sparkles, Trash2, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -10,6 +10,7 @@ import { fmtChf, fmtSeconds } from "@/lib/costs";
 import type { MontageJob } from "@/lib/montage";
 import { NETWORKS } from "@/lib/networks";
 import { lookOf } from "@/lib/profiles";
+import { PLAN_FORMATS } from "@/lib/strategy";
 import { useProjectAccounts, useStore } from "@/lib/store";
 import type { Account, Media, Post, PostVersion, Project, RemakeKind } from "@/lib/types";
 import { useCosts } from "@/lib/use-costs";
@@ -481,6 +482,8 @@ function ReviewDetail({
             </span>
           </div>
 
+          {post.review?.idea && <IdeaNote idea={post.review.idea} />}
+
           <div
             className={cn(
               "mt-4 max-w-[68ch] rounded-lg border px-3 py-2.5 text-[13px]",
@@ -790,5 +793,32 @@ function OldVersion({ version: v, media, disabled, onRestore }: { version: PostV
       )}
       <p className="whitespace-pre-wrap break-words">{v.caption || <span className="italic">Pas de texte</span>}</p>
     </li>
+  );
+}
+
+/** Idées du lundi (METRI-76): the idea the post comes from and the format Claude proposes for it. */
+function IdeaNote({ idea }: { idea: NonNullable<NonNullable<Post["review"]>["idea"]> }) {
+  const label = PLAN_FORMATS.find((f) => f.value === idea.format)?.label ?? idea.format;
+  const q = `?idee=${encodeURIComponent(idea.text)}`;
+  // Formats nobody makes by itself: a face cam is filmed, a text is the caption.
+  const studio = idea.format === "facecam" ? `/videos/studio${q}` : undefined;
+  return (
+    <div className="mt-4 flex max-w-[68ch] items-start gap-2.5 rounded-lg border border-line bg-surface-2/50 px-3 py-2.5 text-[13px]">
+      <Lightbulb className="mt-0.5 size-3.5 shrink-0 text-accent" />
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">{idea.text}</p>
+        <p className="mt-0.5 text-[12.5px] text-ink-3">
+          Format proposé : <span className="font-medium text-ink-2">{label}</span>
+          {idea.pillar ? ` · ${idea.pillar}` : ""}
+          {idea.why ? ` · ${idea.why}` : ""}
+        </p>
+      </div>
+      {studio && (
+        <Link href={studio} className="press inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium text-ink-2 hover:bg-ink/5 hover:text-ink">
+          <Clapperboard className="size-3.5" />
+          Filmer
+        </Link>
+      )}
+    </div>
   );
 }
