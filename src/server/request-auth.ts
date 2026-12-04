@@ -1,6 +1,7 @@
 import "server-only";
 import { safeEqual, SESSION_COOKIE } from "./auth";
-import { currentSessionToken } from "./password";
+import { currentSessionToken, mediaSecret } from "./password";
+import { ALL_SPACES, SPACE_COOKIE, spaceSession, verifySpace } from "./space";
 import { isWorkerRoute, workerOfToken } from "./worker-tokens";
 
 /**
@@ -17,11 +18,19 @@ export async function isAllowed(req: Request): Promise<boolean> {
   if (apiToken && bearer && safeEqual(bearer, apiToken)) return true;
   // A render machine's token (METRI-69), on the routes a worker calls.
   if (bearer && isWorkerRoute(req.method, new URL(req.url).pathname) && workerOfToken(bearer)) return true;
-  const prefix = `${SESSION_COOKIE}=`;
-  const cookie = (req.headers.get("cookie") ?? "")
-    .split(";")
-    .map((c) => c.trim())
-    .find((c) => c.startsWith(prefix))
-    ?.slice(prefix.length);
-  return !!cookie && safeEqual(decodeURIComponent(cookie), expected);
+  const read = (name: string) => {
+    const prefix = `${name}=`;
+    const v = (req.headers.get("cookie") ?? "")
+      .split(";")
+      .map((c) => c.trim())
+      .find((c) => c.startsWith(prefix))
+      ?.slice(prefix.length);
+    return v ? decodeURIComponent(v) : undefined;
+  };
+  const cookie = read(SESSION_COOKIE);
+  if (!cookie) return false;
+  if (safeEqual(cookie, expected)) return true;
+  // A person signed in into their own space (METRI-72).
+  const space = verifySpace(read(SPACE_COOKIE), mediaSecret());
+  return !!space && space !== ALL_SPACES && safeEqual(cookie, spaceSession(expected, space));
 }

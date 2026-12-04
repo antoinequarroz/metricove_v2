@@ -4,7 +4,8 @@ import path from "node:path";
 import { BUILTIN_SFX, DEFAULT_AUDIO, DEFAULT_CAPTIONS, MAX_SFX, MAX_STAGES, STAGE_ANIMS, STAGE_KINDS, type Sfx, type Stage, JOB_PHASES, MAX_TEXTS, MUSIC_FADE, REEL_ACTORS, REEL_BRIDGES, REEL_BRIDGES_V1, REEL_CAMERAS, REEL_FPB_RANGE, REEL_LAYOUTS, REEL_LAYOUTS_V1, REEL_SCREENS, REEL_SHAPES, REEL_SOURCES, REEL_SURFACES, REEL_TARGETS, REEL_VIDEO, REEL_ZONES, VIDEO_BEAT_ID, VIDEO_BOARD, VIDEO_ENGINES, VIDEO_LIMITS, VIDEO_MOMENT_ID, VIDEO_WORKER, isVideoJob, type AudioSettings, type FreeText, type MusicCue, type Broll, type CaptionStyle, type Edl, type EdlWord, type JobAction, type JobPhase, type JobRun, type MontageFormat, type MontageJob, type MontageMark, type MontageVersion, type ReelBeat, type ReelBridge, type ReelCode, type ReelEngine, type ReelFx, type ReelLayout, type ReelMoment, type ReelPlan, type ReelScene, type ReelVideo, type Rush, type WorkerSpeed } from "@/lib/montage";
 import { atLeast } from "@/lib/worker-version";
 import type { Look } from "@/lib/profiles";
-import { DATA_DIR, db, setSetting } from "./db";
+import { DATA_DIR, db, listProjects, setSetting } from "./db";
+import { currentSpace, MAIN_SPACE } from "./space";
 import { removeSources } from "./sources";
 import { deleteObject, downloadTo, isStored, keyOf, objectSize, presign, putFile, STORED, storeConfig } from "./object-store";
 import { mimeOfFile } from "@/lib/formats";
@@ -379,12 +380,20 @@ export function deleteRush(id: string) {
 type JobRow = { id: string; data: string; claimed_at: number | null; created_at: string };
 
 export function listJobs(): MontageJob[] {
-  return (init().prepare("select * from montage_jobs order by created_at desc").all() as JobRow[]).map((r) => JSON.parse(r.data));
+  const jobs = (init().prepare("select * from montage_jobs order by created_at desc").all() as JobRow[]).map((r) => JSON.parse(r.data) as MontageJob);
+  // Espaces clients (METRI-72): a request sees the jobs of its projects; jobs without a project are Antoine's.
+  const space = currentSpace();
+  if (!space) return jobs;
+  const mine = new Set(listProjects().map((p) => p.id));
+  return jobs.filter((j) => (j.projectId ? mine.has(j.projectId) : space === MAIN_SPACE));
 }
 
 export function getJob(id: string): MontageJob | undefined {
   const r = init().prepare("select * from montage_jobs where id = ?").get(id) as JobRow | undefined;
-  return r ? JSON.parse(r.data) : undefined;
+  const job = r ? (JSON.parse(r.data) as MontageJob) : undefined;
+  const space = currentSpace();
+  if (!job || !space) return job;
+  return (job.projectId ? listProjects().some((p) => p.id === job.projectId) : space === MAIN_SPACE) ? job : undefined;
 }
 
 export function saveJob(job: MontageJob, claimed?: number | null) {

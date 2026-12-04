@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { SESSION_COOKIE } from "@/server/auth";
+import { SPACE_COOKIE } from "@/server/space";
 import { checkPassword, currentSessionToken, passwordRequired, SESSION_MAX_AGE } from "@/server/password";
 
 export async function POST(req: Request) {
@@ -17,5 +18,7 @@ export async function POST(req: Request) {
     path: "/",
     maxAge: SESSION_MAX_AGE,
   });
+  // The password is Antoine's: his space ("main"), whatever space the browser was in before.
+  res.cookies.delete(SPACE_COOKIE);
   return res;
 }

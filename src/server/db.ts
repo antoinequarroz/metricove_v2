@@ -6,6 +6,7 @@ import { seedAccounts, seedMedia, seedPosts } from "@/lib/seed";
 import { mimeOfFile } from "@/lib/formats";
 import type { Account, AccountStats, Media, Post, PostStat, Project } from "@/lib/types";
 import { diffPost, type PostEvent } from "@/lib/post-history";
+import { currentSpace, MAIN_SPACE } from "./space";
 
 export const DATA_DIR = path.resolve(process.env.DATA_DIR ?? "./data");
 
@@ -106,6 +107,20 @@ export function db() {
       redirect_uris text not null,
       created_at text not null
     );
+    -- Espaces clients (METRI-72): each client sees only the projects, accounts, media and posts of its space.
+    create table if not exists spaces (
+      id text primary key,
+      name text not null,
+      created_at text not null
+    );
+    -- Who enters which space when signing in with the Compte Postmelo (by e-mail).
+    create table if not exists space_members (
+      email text primary key,
+      space_id text not null,
+      name text,
+      role text not null default 'owner',
+      created_at text not null
+    );
     create table if not exists oauth_codes (
       code_hash text primary key,
       client_id text not null references oauth_clients (id) on delete cascade,
@@ -140,6 +155,13 @@ export function db() {
     conn.exec("alter table posts add column retry_at text");
     conn.exec("alter table posts add column alerted_at text");
   }
+  // Espaces clients (METRI-72): every row gets a space; what existed before is Antoine's ("main").
+  conn.prepare("insert or ignore into spaces (id, name, created_at) values (?, ?, ?)").run(MAIN_SPACE, "Antoine", new Date().toISOString());
+  for (const t of ["accounts", "media", "posts", "projects", "mcp_tokens"]) {
+    const has = (conn.prepare(`pragma table_info(${t})`).all() as { name: string }[]).some((c) => c.name === "space_id");
+    if (!has) conn.exec(`alter table ${t} add column space_id text not null default '${MAIN_SPACE}'`);
+  }
+  conn.exec("create index if not exists posts_space on posts (space_id, scheduled_at)");
   globalForDb.__metricoveDb = conn;
   maybeSeed(conn);
   return conn;
@@ -168,6 +190,50 @@ export function getSetting<T>(key: string): T | undefined {
 export function setSetting(key: string, value: unknown) {
   if (value === undefined || value === null) db().prepare("delete from settings where key = ?").run(key);
   else db().prepare("insert into settings (key, value) values (?, ?) on conflict(key) do update set value = excluded.value").run(key, JSON.stringify(value));
+}
+
+/* ---------- Spaces (METRI-72) ---------- */
+
+/** `and space_id = ?` and its value when the code works for one space; nothing for the scheduler (every space). */
+function scope(column = "space_id"): [string, unknown[]] {
+  const space = currentSpace();
+  return space ? [` and ${column} = ?`, [space]] : ["", []];
+}
+
+/**
+ * The space a row is written in: the current one. A row of another space is never overwritten nor deleted from a
+ * request (the id is known only to its owner, but the check costs nothing). The scheduler keeps the row's space.
+ */
+function writeSpace(table: "accounts" | "media" | "posts" | "projects", id: string): string {
+  const space = currentSpace();
+  const row = db().prepare(`select space_id from ${table} where id = ?`).get(id) as { space_id: string } | undefined;
+  if (row && space && row.space_id !== space) throw new Error("Introuvable");
+  return row?.space_id ?? space ?? MAIN_SPACE;
+}
+
+export type Space = { id: string; name: string; createdAt: string };
+export type SpaceMember = { email: string; spaceId: string; name?: string; role: string; createdAt: string };
+
+export function listSpaces(): Space[] {
+  return (db().prepare("select id, name, created_at as createdAt from spaces order by created_at").all() as Space[]);
+}
+
+export function createSpace(name: string): Space {
+  const base = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "espace";
+  const id = `${base}-${crypto.randomUUID().slice(0, 6)}`;
+  const space = { id, name: name.trim().slice(0, 80) || "Espace", createdAt: new Date().toISOString() };
+  db().prepare("insert into spaces (id, name, created_at) values (@id, @name, @createdAt)").run(space);
+  return space;
+}
+
+export function memberOf(email: string): SpaceMember | undefined {
+  return db().prepare("select email, space_id as spaceId, name, role, created_at as createdAt from space_members where email = ?").get(email.trim().toLowerCase()) as SpaceMember | undefined;
+}
+
+export function addMember(email: string, spaceId: string, name?: string, role = "owner") {
+  db()
+    .prepare("insert into space_members (email, space_id, name, role, created_at) values (?, ?, ?, ?, ?) on conflict(email) do update set space_id = excluded.space_id, name = excluded.name, role = excluded.role")
+    .run(email.trim().toLowerCase(), spaceId, name ?? null, role, new Date().toISOString());
 }
 
 /* ---------- Accounts ---------- */
@@ -199,27 +265,31 @@ const toAccount = (r: AccountRow): Account => ({
 });
 
 export function listAccounts(): Account[] {
-  return (db().prepare("select * from accounts order by network, name").all() as AccountRow[]).map(toAccount);
+  const [where, args] = scope();
+  return (db().prepare(`select * from accounts where 1${where} order by network, name`).all(...args) as AccountRow[]).map(toAccount);
 }
 
 export function upsertAccount(a: Account) {
+  const spaceId = writeSpace("accounts", a.id);
   db()
     .prepare(
-      `insert into accounts (id, network, name, handle, hue, followers, connected, avatar_url, external_id, provider_kind)
-       values (@id, @network, @name, @handle, @hue, @followers, @connected, @avatarUrl, @externalId, @providerKind)
+      `insert into accounts (id, network, name, handle, hue, followers, connected, avatar_url, external_id, provider_kind, space_id)
+       values (@id, @network, @name, @handle, @hue, @followers, @connected, @avatarUrl, @externalId, @providerKind, @spaceId)
        on conflict(id) do update set network=excluded.network, name=excluded.name, handle=excluded.handle,
          followers=excluded.followers, connected=excluded.connected, avatar_url=excluded.avatar_url, external_id=excluded.external_id,
          provider_kind=excluded.provider_kind`,
     )
-    .run({ ...a, connected: a.connected ? 1 : 0, avatarUrl: a.avatarUrl ?? null, externalId: a.externalId ?? null, providerKind: a.providerKind ?? null });
+    .run({ ...a, connected: a.connected ? 1 : 0, avatarUrl: a.avatarUrl ?? null, externalId: a.externalId ?? null, providerKind: a.providerKind ?? null, spaceId });
 }
 
 /** Only the follower count, so a refresh never writes back an older name or avatar. */
 export function setAccountFollowers(id: string, followers: number) {
-  db().prepare("update accounts set followers = ? where id = ?").run(followers, id);
+  const [where, args] = scope();
+  db().prepare(`update accounts set followers = ? where id = ?${where}`).run(followers, id, ...args);
 }
 
 export function deleteAccount(id: string) {
+  writeSpace("accounts", id);
   db().prepare("delete from accounts where id = ?").run(id);
   for (const t of ["account_stats", "post_stats", "follower_history"]) db().prepare(`delete from ${t} where account_id = ?`).run(id);
   for (const p of listProjects()) if (p.accountIds.includes(id)) saveProject({ ...p, accountIds: p.accountIds.filter((a) => a !== id) });
@@ -232,20 +302,23 @@ type ProjectRow = { id: string; name: string; hue: number; account_ids: string; 
 const toProject = (r: ProjectRow): Project => ({ id: r.id, name: r.name, hue: r.hue, accountIds: JSON.parse(r.account_ids) });
 
 export function listProjects(): Project[] {
-  return (db().prepare("select * from projects order by position, name").all() as ProjectRow[]).map(toProject);
+  const [where, args] = scope();
+  return (db().prepare(`select * from projects where 1${where} order by position, name`).all(...args) as ProjectRow[]).map(toProject);
 }
 
 export function saveProject(p: Project) {
+  const spaceId = writeSpace("projects", p.id);
   db()
     .prepare(
-      `insert into projects (id, name, hue, account_ids, position)
-       values (@id, @name, @hue, @accountIds, (select coalesce(max(position), 0) + 1 from projects))
+      `insert into projects (id, name, hue, account_ids, position, space_id)
+       values (@id, @name, @hue, @accountIds, (select coalesce(max(position), 0) + 1 from projects), @spaceId)
        on conflict(id) do update set name=excluded.name, hue=excluded.hue, account_ids=excluded.account_ids`,
     )
-    .run({ id: p.id, name: p.name, hue: p.hue, accountIds: JSON.stringify(p.accountIds) });
+    .run({ id: p.id, name: p.name, hue: p.hue, accountIds: JSON.stringify(p.accountIds), spaceId });
 }
 
 export function deleteProject(id: string) {
+  writeSpace("projects", id);
   db().prepare("delete from projects where id = ?").run(id);
 }
 
@@ -285,11 +358,13 @@ const toMedia = (r: MediaRow): Media => ({
 });
 
 export function setMediaCover(id: string, cover: string | null) {
-  db().prepare("update media set cover = ? where id = ?").run(cover, id);
+  const [where, args] = scope();
+  db().prepare(`update media set cover = ? where id = ?${where}`).run(cover, id, ...args);
 }
 
 export function listMedia(): Media[] {
-  return (db().prepare("select * from media order by created_at desc").all() as MediaRow[]).map(toMedia);
+  const [where, args] = scope();
+  return (db().prepare(`select * from media where 1${where} order by created_at desc`).all(...args) as MediaRow[]).map(toMedia);
 }
 
 /** One library item as the app sees it, or undefined. */
@@ -299,16 +374,17 @@ export function getMedia(id: string): Media | undefined {
 }
 
 export function getMediaRow(id: string) {
-  return db().prepare("select * from media where id = ?").get(id) as MediaRow | undefined;
+  const [where, args] = scope();
+  return db().prepare(`select * from media where id = ?${where}`).get(id, ...args) as MediaRow | undefined;
 }
 
 export function insertMedia(m: Media & { file?: string }) {
   db()
     .prepare(
-      `insert or ignore into media (id, title, duration, aspect, source, created_at, hues, file, kind, width, height)
-       values (@id, @title, @duration, @aspect, @source, @createdAt, @hues, @file, @kind, @width, @height)`,
+      `insert or ignore into media (id, title, duration, aspect, source, created_at, hues, file, kind, width, height, space_id)
+       values (@id, @title, @duration, @aspect, @source, @createdAt, @hues, @file, @kind, @width, @height, @spaceId)`,
     )
-    .run({ ...m, hues: JSON.stringify(m.hues), file: m.file ?? null, kind: m.kind ?? "video", width: m.width ?? null, height: m.height ?? null });
+    .run({ ...m, hues: JSON.stringify(m.hues), file: m.file ?? null, kind: m.kind ?? "video", width: m.width ?? null, height: m.height ?? null, spaceId: currentSpace() ?? MAIN_SPACE });
 }
 
 /* ---------- Posts ---------- */
@@ -356,30 +432,33 @@ const toPost = (r: PostRow): Post => ({
 });
 
 export function listPosts(): Post[] {
-  return (db().prepare("select * from posts order by scheduled_at").all() as PostRow[]).map(toPost);
+  const [where, args] = scope();
+  return (db().prepare(`select * from posts where 1${where} order by scheduled_at`).all(...args) as PostRow[]).map(toPost);
 }
 
 export function getPost(id: string): Post | undefined {
-  const r = db().prepare("select * from posts where id = ?").get(id) as PostRow | undefined;
+  const [where, args] = scope();
+  const r = db().prepare(`select * from posts where id = ?${where}`).get(id, ...args) as PostRow | undefined;
   return r && toPost(r);
 }
 
 export function savePost(p: Post) {
   const conn = db();
+  const spaceId = writeSpace("posts", p.id);
   // The history is written with the post, from what changed since the saved version.
   const before = conn.prepare("select * from posts where id = ?").get(p.id) as PostRow | undefined;
   const events = diffPost(before && toPost(before), p);
   conn.transaction(() => {
-    writePost(p);
+    writePost(p, spaceId);
     addPostEvents(p.id, events);
   })();
 }
 
-function writePost(p: Post) {
+function writePost(p: Post, spaceId: string) {
   db()
     .prepare(
-      `insert into posts (id, account_ids, caption, media_id, media_ids, scheduled_at, status, origin, results, error, youtube, format, prepared_by, created_at, review, attempts, retry_at, alerted_at, updated_at)
-       values (@id, @accountIds, @caption, @mediaId, @mediaIds, @scheduledAt, @status, @origin, @results, @error, @youtube, @format, @preparedBy, @createdAt, @review, @attempts, @retryAt, @alertedAt, @now)
+      `insert into posts (id, account_ids, caption, media_id, media_ids, scheduled_at, status, origin, results, error, youtube, format, prepared_by, created_at, review, attempts, retry_at, alerted_at, updated_at, space_id)
+       values (@id, @accountIds, @caption, @mediaId, @mediaIds, @scheduledAt, @status, @origin, @results, @error, @youtube, @format, @preparedBy, @createdAt, @review, @attempts, @retryAt, @alertedAt, @now, @spaceId)
        on conflict(id) do update set account_ids=excluded.account_ids, caption=excluded.caption, media_id=excluded.media_id, media_ids=excluded.media_ids,
          scheduled_at=excluded.scheduled_at, status=excluded.status, origin=excluded.origin, results=excluded.results,
          error=excluded.error, youtube=excluded.youtube, format=excluded.format, prepared_by=excluded.prepared_by,
@@ -403,10 +482,12 @@ function writePost(p: Post) {
       retryAt: p.retryAt ?? null,
       alertedAt: p.alertedAt ?? null,
       now: new Date().toISOString(),
+      spaceId,
     });
 }
 
 export function deletePost(id: string) {
+  writeSpace("posts", id);
   db().prepare("delete from posts where id = ?").run(id);
   db().prepare("delete from post_events where post_id = ?").run(id);
 }
@@ -422,6 +503,7 @@ export function addPostEvents(postId: string, events: PostEvent[]) {
 
 /** The history of a post, oldest first. */
 export function listPostEvents(postId: string): PostEvent[] {
+  if (currentSpace() && !getPost(postId)) return [];
   return (db().prepare("select at, kind, account_id, text, detail from post_events where post_id = ? order by id").all(postId) as PostEventRow[]).map((r) => ({
     at: r.at,
     kind: r.kind,
@@ -469,7 +551,8 @@ export function releaseStuckPosts(olderThanMinutes = 10) {
 /* ---------- Statistics ---------- */
 
 export function listAccountStats(): AccountStats[] {
-  return (db().prepare("select data from account_stats").all() as { data: string }[]).map((r) => JSON.parse(r.data));
+  const [where, args] = scope("(select space_id from accounts where accounts.id = account_id)");
+  return (db().prepare(`select data from account_stats where 1${where}`).all(...args) as { data: string }[]).map((r) => JSON.parse(r.data));
 }
 
 /** Keeps the last good numbers when a refresh only brings an error. */
@@ -487,7 +570,8 @@ export function saveAccountStats(s: AccountStats) {
 }
 
 export function listPostStats(): PostStat[] {
-  return (db().prepare("select data from post_stats").all() as { data: string }[]).map((r) => JSON.parse(r.data));
+  const [where, args] = scope("(select space_id from accounts where accounts.id = account_id)");
+  return (db().prepare(`select data from post_stats where 1${where}`).all(...args) as { data: string }[]).map((r) => JSON.parse(r.data));
 }
 
 /** Adds or updates the posts just read for one account. Older posts keep their last numbers. */
@@ -504,7 +588,8 @@ export function savePostStats(accountId: string, posts: PostStat[]) {
 }
 
 export function listFollowerHistory(): { accountId: string; day: string; followers: number }[] {
-  return db().prepare("select account_id as accountId, day, followers from follower_history where day >= date('now', '-90 days') order by day").all() as {
+  const [where, args] = scope("(select space_id from accounts where accounts.id = account_id)");
+  return db().prepare(`select account_id as accountId, day, followers from follower_history where day >= date('now', '-90 days')${where} order by day`).all(...args) as {
     accountId: string;
     day: string;
     followers: number;

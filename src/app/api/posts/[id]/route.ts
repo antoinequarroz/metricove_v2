@@ -18,7 +18,8 @@ export async function PATCH(req: Request, { params }: Ctx) {
 
 export async function DELETE(_req: Request, { params }: Ctx) {
   const post = getPost((await params).id);
-  if (post?.status === "publishing") return NextResponse.json({ error: "Publication en cours" }, { status: 409 });
+  if (!post) return NextResponse.json({ error: "Post introuvable" }, { status: 404 });
+  if (post.status === "publishing") return NextResponse.json({ error: "Publication en cours" }, { status: 409 });
   deletePost((await params).id);
   return NextResponse.json({ ok: true });
 }
