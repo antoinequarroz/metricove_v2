@@ -5,8 +5,10 @@ vidéos que le Mac.
 
 ## Cloud d'abord, Mac en secours (METRI-66)
 
-- Le worker cloud ne prend que les **reels vidéo** : ni rush, ni musique du dossier du Mac. Le reste (face cam, carrousels,
-  légendes, couvertures…) va au Mac, comme avant.
+- Le worker cloud prend les **reels vidéo** sans musique du dossier du Mac. Depuis 0.31.0 (METRI-71), il prend aussi les
+  **carrousels** et les **face cam** dont les rushes ont été envoyés à Metricove (sans B-roll ni musique des dossiers
+  du Mac) : il télécharge ces rushes dans le dossier de la tâche et les efface à la fin. Le reste (légendes,
+  couvertures…) va au Mac, comme avant.
 - Quand le cloud est là, le Mac lui laisse ces reels. Il les prend si le cloud n'est pas vu depuis 30 s, si une demande
   attend depuis 10 min, ou si le cloud l'a commencée deux fois sans finir (mémoire, plantage).
 - Une vidéo que le cloud rend en échec reste en échec : relance-la depuis le Studio.
