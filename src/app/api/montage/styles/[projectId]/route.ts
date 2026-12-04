@@ -6,7 +6,9 @@ type Ctx = { params: Promise<{ projectId: string }> };
 
 /** Subtitle style of a project: new edits for this project start with it. */
 export async function GET(_req: Request, { params }: Ctx) {
-  return NextResponse.json({ style: getStyle((await params).projectId) ?? null });
+  const { projectId } = await params;
+  if (!listProjects().some((p) => p.id === projectId)) return NextResponse.json({ error: "Projet introuvable" }, { status: 404 });
+  return NextResponse.json({ style: getStyle(projectId) ?? null });
 }
 
 export async function PUT(req: Request, { params }: Ctx) {

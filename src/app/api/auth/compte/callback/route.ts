@@ -5,17 +5,19 @@ import { finishSignIn, PENDING_COOKIE } from "@/server/compte";
 import { addMember, createSpace, memberOf } from "@/server/db";
 import { currentSessionToken, mediaSecret, SESSION_MAX_AGE } from "@/server/password";
 import { MAIN_SPACE, signSpace, SPACE_COOKIE, spaceSession } from "@/server/space";
+import { MEMBER_COOKIE } from "@/server/space-members";
 
 export const dynamic = "force-dynamic";
 
 const secure = () => (process.env.NODE_ENV === "production" ? "; Secure" : "");
 
 // Relative addresses stay on this app whatever sits in front of it.
-function go(location: string, session?: string, space?: string) {
+function go(location: string, session?: string, space?: string, email?: string) {
   const headers = new Headers({ Location: location, "Cache-Control": "no-store" });
   headers.append("Set-Cookie", `${PENDING_COOKIE}=; Path=/api/auth/compte; HttpOnly; SameSite=Lax; Max-Age=0${secure()}`);
   if (session) headers.append("Set-Cookie", `${SESSION_COOKIE}=${session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MAX_AGE}${secure()}`);
   if (session && space) headers.append("Set-Cookie", `${SPACE_COOKIE}=${signSpace(space, mediaSecret())}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MAX_AGE}${secure()}`);
+  if (session && space && email) headers.append("Set-Cookie", `${MEMBER_COOKIE}=${encodeURIComponent(email)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MAX_AGE}${secure()}`);
   return new Response(null, { status: 302, headers });
 }
 
@@ -33,7 +35,8 @@ export async function GET(req: Request) {
     }
     console.log(`[compte] connexion de ${person.email} (espace ${space})`);
     const session = (await currentSessionToken()) ?? undefined;
-    return go(safeNext(person.next) || "/", session && space !== MAIN_SPACE ? spaceSession(session, space) : session, space);
+    const email = person.email.trim().toLowerCase();
+    return space === MAIN_SPACE ? go(safeNext(person.next) || "/", session, space) : go(safeNext(person.next) || "/", session && spaceSession(session, space, email), space, email);
   } catch (error) {
     return go(`/login?erreur=${encodeURIComponent((error as Error).message)}`);
   }

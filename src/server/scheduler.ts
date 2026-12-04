@@ -10,7 +10,8 @@ import type { MediaFile } from "./publishers/types";
 import { mimeOfFile } from "@/lib/formats";
 import type { Post } from "@/lib/types";
 import { nextRetry } from "@/lib/delivery";
-import { alertFailure, budgetAlerts, watchWorker, morningDigest } from "./alerts";
+import { alertFailure, budgetAlerts, clientDigests, watchWorker, morningDigest } from "./alerts";
+import { MAIN_SPACE, runInSpace } from "./space";
 import { weeklyReport } from "./weekly-report";
 import { weeklyIdeas } from "./weekly-ideas";
 
@@ -34,9 +35,13 @@ export async function tick() {
     refreshStatsIfStale();
     // Mails: the Mac gone for too long while work waits, the summary of the morning, the report of the week (Monday).
     await watchWorker();
-    await morningDigest();
-    await weeklyReport();
-    await budgetAlerts();
+    // Antoine's mails speak of his space only (METRI-72); each client space gets its own mail of the morning.
+    await runInSpace(MAIN_SPACE, async () => {
+      await morningDigest();
+      await weeklyReport();
+      await budgetAlerts();
+    });
+    await clientDigests();
     // Idées du lundi (METRI-76): Monday from 6:00, the week of the projects that ask for it.
     await weeklyIdeas();
   } catch (e) {

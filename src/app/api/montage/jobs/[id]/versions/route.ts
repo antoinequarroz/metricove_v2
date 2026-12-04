@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { isVideoJob } from "@/lib/montage";
 import { cleanLook } from "@/lib/profiles";
 import { applyReelRemake } from "@/server/post-review";
-import { addVersion, cleanEdl, cleanReel, dropUpload, EMPTY_EDL, getJob, materializeUpload, moveInto, pageJob, previewPath, release, staleWrite, workerKind, takeUpload, UploadError } from "@/server/montage";
+import { inJobSpace, addVersion, cleanEdl, cleanReel, dropUpload, EMPTY_EDL, getJob, materializeUpload, moveInto, pageJob, previewPath, release, staleWrite, workerKind, takeUpload, UploadError } from "@/server/montage";
 
 /**
  * The worker sends a proposal: { edl, notes?, upload? (preview video) }, or for an animated reel { reel, notes?, upload }.
@@ -75,7 +75,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       if (reel.video?.title && !job.versions.some((x) => x.n !== v.n && x.reel?.video)) job.title = `Reel animé : ${reel.video.title}`.slice(0, 120);
     }
     // « Refaire en reel » of a post waiting for validation: the first video goes to the post by itself (the job is over).
-    if (reel && v.preview && job.forPost && applyReelRemake(job, v.n)) return NextResponse.json({ job: pageJob(job), version: v.n }, { status: 201 });
+    if (reel && v.preview && job.forPost && inJobSpace(job, () => applyReelRemake(job, v.n))) return NextResponse.json({ job: pageJob(job), version: v.n }, { status: 201 });
     // The answer goes to the Mac, which does not read it: like every answer, it carries no code (pageJob).
     return NextResponse.json({ job: pageJob(release(job, "review")), version: v.n }, { status: 201 });
   } catch (e) {
