@@ -2,19 +2,19 @@
 
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { CalendarCheck, CalendarPlus, Check, Clapperboard, Compass, FileText, GalleryHorizontalEnd, Image as ImageIcon, Lightbulb, Minus, Plus, Save, Sparkles, Trash2, TrendingUp, Type, Video } from "lucide-react";
+import { CalendarCheck, CalendarPlus, CalendarRange, RotateCcw, X as XIcon, Check, Clapperboard, Compass, FileText, GalleryHorizontalEnd, Image as ImageIcon, Lightbulb, Minus, Plus, Save, Sparkles, Trash2, TrendingUp, Type, Video } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import type { MontageJob } from "@/lib/montage";
-import { NetworkGlyph } from "@/lib/networks";
+import { NETWORKS, NetworkGlyph } from "@/lib/networks";
 import { MAX_IDEAS } from "@/lib/profiles";
-import { MAX_FOCUS, MAX_PLAN_ITEMS, MAX_STRATEGY, PLAN_DAYS, PLAN_FORMATS, STRATEGY_ACCEPT, type PlanFormat, type PlanItem, type StrategyResult } from "@/lib/strategy";
+import { MAX_FOCUS, MAX_MONTH_ASK, MAX_PLAN_ITEMS, MAX_STRATEGY, MONTH_WORKER, PLAN_DAYS, PLAN_FORMATS, STRATEGY_ACCEPT, type MonthPlan, type PlanFormat, type PlanItem, type SavedMonthPlan, type StrategyResult } from "@/lib/strategy";
 import { useStore } from "@/lib/store";
 import type { Network, Project } from "@/lib/types";
 import { useProfiles } from "@/lib/use-profiles";
 import { cn } from "@/lib/utils";
-import { JobProgress, OldWorkerNote, SourcePicker, startReading, useProjectJob, workerTooOld } from "./brand-reading";
+import { atLeast, JobProgress, OldWorkerNote, SourcePicker, startReading, useProjectJob, workerTooOld } from "./brand-reading";
 import { Segmented } from "./calendar";
 import { inputClass } from "./montage/look-parts";
 import { montageApi } from "./montage/use-montage";
@@ -77,7 +77,10 @@ export function ProjectStrategy({ project }: { project: Project }) {
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
       <StrategyCard project={project} strategy={profile.strategy} source={profile.strategySource} ideas={profile.refs.ideas} tone={profile.tone} save={save} />
-      <PlanCard project={project} hasStrategy={!!profile.strategy.trim()} ideas={profile.refs.ideas} save={save} />
+      <div className="flex min-w-0 flex-col gap-6">
+        <MonthPlanCard project={project} hasStrategy={!!profile.strategy.trim()} />
+        <PlanCard project={project} hasStrategy={!!profile.strategy.trim()} ideas={profile.refs.ideas} save={save} />
+      </div>
     </div>
   );
 }
@@ -314,7 +317,7 @@ const readPlaced = (jobId: string): string[] => {
 };
 
 function PlanCard({ project, hasStrategy, ideas, save }: { project: Project; hasStrategy: boolean; ideas: { id: string; text: string }[]; save: Save }) {
-  const plan = useProjectJob(project.id, (j) => j.kind === "plan");
+  const plan = useProjectJob(project.id, (j) => j.kind === "plan" && !j.month);
   const old = workerTooOld(plan.worker);
   const tomorrow = useMemo(() => localDay(new Date(Date.now() + 86_400_000)), []);
   const [from, setFrom] = useState(tomorrow);
@@ -626,5 +629,302 @@ function PlanChanges({ changes, refused, onToggle }: { changes: PlanChange[] | u
         ))}
       </ul>
     </div>
+  );
+}
+
+/* ---------- The plan of the month (METRI-75) ---------- */
+
+const MONTH_MIN = MONTH_WORKER.split(".").map(Number);
+const monthName = (m: string) => {
+  const [y, mo] = m.split("-").map(Number);
+  const name = format(new Date(y, mo - 1, 1), "LLLL yyyy", { locale: fr });
+  return name.charAt(0).toUpperCase() + name.slice(1);
+};
+const samePlan = (a?: MonthPlan, b?: MonthPlan) => !!a && !!b && JSON.stringify([a.themes, a.cadence]) === JSON.stringify([b.themes, b.cadence]);
+
+/** The accepted plans of a project, by month. */
+function useMonthPlans(projectId: string) {
+  const [data, setData] = useState<{ plans: Record<string, SavedMonthPlan>; thisMonth: string; nextMonth: string }>();
+  const url = `/api/projects/${encodeURIComponent(projectId)}/month-plan`;
+  useEffect(() => {
+    let live = true;
+    setData(undefined);
+    fetch(url)
+      .then((r) => (r.ok ? r.json() : undefined))
+      .then((b) => live && b && setData(b))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [url]);
+  const call = async (init: RequestInit, q = "") => {
+    const r = await fetch(url + q, { ...init, headers: { "content-type": "application/json" } });
+    const b = (await r.json().catch(() => ({}))) as { plans?: Record<string, SavedMonthPlan>; error?: string };
+    if (!r.ok) throw new Error(b.error ?? "Erreur");
+    setData((d) => (d ? { ...d, plans: b.plans ?? {} } : d));
+  };
+  return {
+    data,
+    accept: (month: string, plan: MonthPlan) => call({ method: "PUT", body: JSON.stringify({ month, plan }) }),
+    remove: (month: string) => call({ method: "DELETE" }, `?month=${month}`),
+  };
+}
+
+/** Claude proposes the themes of the month and the rhythm per network; once accepted, the content proposals follow it. */
+function MonthPlanCard({ project, hasStrategy }: { project: Project; hasStrategy: boolean }) {
+  const job = useProjectJob(project.id, (j) => j.kind === "plan" && !!j.month);
+  const { data, accept, remove } = useMonthPlans(project.id);
+  const [month, setMonth] = useState<string>();
+  const [draft, setDraft] = useState<MonthPlan>();
+  const [askText, setAskText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const old = !!job.worker?.version && !atLeast(job.worker.version, MONTH_MIN);
+
+  const current = job.job;
+  const proposed = current?.status === "done" ? current.month?.result : undefined;
+  const failedJob = current && (current.status === "failed" || current.status === "cancelled") ? current : undefined;
+  // This month, unless it already has its plan and the next one has none yet.
+  const fallback = data && (data.plans[data.thisMonth] && !data.plans[data.nextMonth] ? data.nextMonth : data.thisMonth);
+  const shown = month ?? current?.month?.month ?? fallback;
+  const saved = shown ? data?.plans[shown] : undefined;
+  // What is on screen: Claude's new proposal for this month first, else the accepted plan.
+  const source = proposed && current?.month?.month === shown ? proposed : saved;
+  // Keyed on the content: the list of jobs is read again every few seconds, with new objects each time.
+  const sourceKey = source ? JSON.stringify([shown, source.themes, source.cadence, source.notes]) : `none:${shown}`;
+  useEffect(() => setDraft(source ? { themes: source.themes, cadence: source.cadence, notes: source.notes } : undefined), [sourceKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const isProposal = !!proposed && source === proposed;
+  // A request for the other month shows only there.
+  const here = !!current && current.month?.month === shown;
+  const running = here && job.running;
+  const failed = here ? failedJob : undefined;
+  const changed = !!draft && !!source && !samePlan(draft, source);
+
+  const propose = async (withAsk: boolean) => {
+    if (busy || !shown) return;
+    setBusy(true);
+    setMonth(shown);
+    try {
+      if (current && !job.running) await job.dismiss(current.id);
+      await montageApi<{ job: MontageJob }>("/api/montage/jobs", {
+        method: "POST",
+        body: JSON.stringify({ kind: "plan", mode: "month", projectId: project.id, month: shown, ...(withAsk && draft ? { previous: draft, ask: askText } : {}) }),
+      });
+      setAskText("");
+      job.refresh();
+    } catch (e) {
+      toast.error("Demande impossible", { description: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = async () => {
+    if (!draft || !shown || busy) return;
+    setBusy(true);
+    setMonth(shown);
+    try {
+      await accept(shown, draft);
+      if (isProposal && current) await job.dismiss(current.id);
+      toast.success(`Plan de ${monthName(shown).toLowerCase()} accepté`, { description: "Les prochaines propositions de contenu le suivent." });
+    } catch (e) {
+      toast.error("Non enregistré", { description: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const drop = async () => {
+    if (!shown || busy) return;
+    setBusy(true);
+    setMonth(shown);
+    try {
+      if (isProposal && current) await job.dismiss(current.id);
+      else await remove(shown);
+    } catch (e) {
+      toast.error("Non retiré", { description: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card
+      title="Plan du mois"
+      hint="Les thèmes du mois et le rythme par réseau. Une fois accepté, les propositions de contenu le suivent."
+      icon={<CalendarRange className="size-4" />}
+      delay={20}
+      aside={
+        data ? (
+          <Segmented
+            value={shown ?? data.thisMonth}
+            onChange={(m) => setMonth(m)}
+            options={[data.thisMonth, data.nextMonth].map((m) => ({ value: m, label: format(new Date(`${m}-15T12:00:00`), "LLLL", { locale: fr }).replace(/^./, (c) => c.toUpperCase()) }))}
+          />
+        ) : undefined
+      }
+    >
+      {current && running && <JobProgress job={current} worker={job.worker} onCancel={() => job.dismiss(current.id)} />}
+      {failed && (
+        <div className="flex items-start gap-2 rounded-lg border border-danger/25 bg-danger/[0.06] px-3 py-2 text-[12.5px]">
+          <p className="min-w-0 flex-1">Claude n&apos;a pas pu préparer le plan du mois{failed.error ? ` : ${failed.error}` : "."}</p>
+          <Button size="sm" variant="ghost" onClick={() => job.dismiss(failed.id)}>
+            Fermer
+          </Button>
+        </div>
+      )}
+      {!data ? (
+        <p className="text-[13px] text-ink-3">Lecture du plan…</p>
+      ) : draft && shown ? (
+        <>
+          <p className="flex flex-wrap items-center gap-2 text-[12.5px]">
+            {isProposal ? (
+              <span className="rounded-md bg-accent-soft px-1.5 py-0.5 font-medium text-accent">Proposé par Claude</span>
+            ) : (
+              <span className="flex items-center gap-1 rounded-md bg-surface-2 px-1.5 py-0.5 font-medium text-ink-2">
+                <Check className="size-3" />
+                Accepté{saved ? ` le ${format(new Date(saved.acceptedAt), "d MMMM", { locale: fr })}` : ""}
+              </span>
+            )}
+            <span className="text-ink-3">{monthName(shown)}</span>
+          </p>
+          <MonthPlanEditor plan={draft} onChange={setDraft} />
+          {draft.notes && <p className="rounded-lg border border-line bg-surface-2/50 px-3 py-2 text-[12.5px] text-ink-2">{draft.notes}</p>}
+          {!running && (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[12px] font-medium text-ink-2">Refaire avec…</span>
+              <div className="flex gap-2">
+                <input
+                  value={askText}
+                  onChange={(e) => setAskText(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && askText.trim() && void propose(true)}
+                  maxLength={MAX_MONTH_ASK}
+                  placeholder="Par ex. moins de LinkedIn, un thème sur les coulisses"
+                  className={cn(inputClass, "h-9 min-w-0 flex-1")}
+                />
+                <Button onClick={() => propose(true)} disabled={busy || !askText.trim() || old || job.running}>
+                  <RotateCcw className="size-3.5" />
+                  Refaire
+                </Button>
+              </div>
+            </div>
+          )}
+          {old && <MonthWorkerNote />}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button variant="ghost" onClick={drop} disabled={busy}>
+              <Trash2 className="size-3.5" />
+              {isProposal ? "Effacer" : "Retirer le plan"}
+            </Button>
+            {changed && !isProposal && (
+              <Button onClick={() => source && setDraft({ ...source })} disabled={busy}>
+                Annuler
+              </Button>
+            )}
+            {(isProposal || changed) && (
+              <Button variant="primary" onClick={save} disabled={busy}>
+                <Check className="size-4" />
+                {isProposal ? "Accepter ce plan" : "Enregistrer"}
+              </Button>
+            )}
+          </div>
+        </>
+      ) : (
+        !running && (
+          <>
+            <p className="text-[13px] text-ink-2">
+              Pas encore de plan pour {shown ? monthName(shown).toLowerCase() : "ce mois"}. Claude part de la stratégie et des statistiques des 4 dernières semaines : quels thèmes, combien de posts par semaine et dans quel format sur chaque réseau.
+            </p>
+            {!hasStrategy && <p className="rounded-lg border border-line bg-surface-2/60 px-3 py-2 text-[12.5px] text-ink-2">Ajoute et enregistre d&apos;abord la stratégie du projet : c&apos;est elle que Claude suit.</p>}
+            {old && <MonthWorkerNote />}
+            <div className="flex justify-end">
+              <Button variant="primary" onClick={() => propose(false)} disabled={busy || !hasStrategy || old || job.running}>
+                <Sparkles className="size-4" />
+                {busy ? "Envoi…" : "Proposer le plan du mois"}
+              </Button>
+            </div>
+          </>
+        )
+      )}
+    </Card>
+  );
+}
+
+function MonthWorkerNote() {
+  return (
+    <p className="rounded-lg border border-warn/30 bg-warn/10 px-3 py-2 text-[12.5px] text-ink-2">
+      Le programme du Mac doit d&apos;abord être mis à jour (version {MONTH_WORKER}) : <code className="font-mono text-[11.5px]">git pull</code> puis redémarrer « montage » dans Portly.
+    </p>
+  );
+}
+
+/** The themes as chips (a cross removes one), and one row per network: posts per week and main format. */
+function MonthPlanEditor({ plan, onChange }: { plan: MonthPlan; onChange: (p: MonthPlan) => void }) {
+  const setRow = (i: number, patch: Partial<MonthPlan["cadence"][number]>) => onChange({ ...plan, cadence: plan.cadence.map((c, j) => (j === i ? { ...c, ...patch } : c)) });
+  const total = plan.cadence.reduce((t, c) => t + c.perWeek, 0);
+  return (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[12px] font-medium text-ink-2">Thèmes</span>
+        <ul className="flex flex-wrap gap-1.5">
+          {plan.themes.map((t) => (
+            <li key={t.name} title={t.why} className="flex h-8 items-center gap-1 rounded-lg border border-accent/30 bg-accent-soft pl-2.5 pr-1 text-[12.5px] font-medium">
+              {t.name}
+              <button
+                type="button"
+                aria-label={`Retirer le thème ${t.name}`}
+                disabled={plan.themes.length <= 1}
+                onClick={() => onChange({ ...plan, themes: plan.themes.filter((x) => x !== t) })}
+                className="press grid size-6 place-items-center rounded-md text-ink-3 hover:text-ink disabled:opacity-40"
+              >
+                <XIcon className="size-3" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <span className="flex items-baseline justify-between text-[12px] font-medium text-ink-2">
+          Rythme par réseau
+          <span className="tabular font-normal text-ink-3">
+            {total} post{total > 1 ? "s" : ""} par semaine
+          </span>
+        </span>
+        <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
+          {plan.cadence.map((c, i) => {
+            const net = c.network as Network;
+            return (
+              <li key={c.network} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5">
+                <span className="flex w-28 shrink-0 items-center gap-2 text-[13px] font-medium">
+                  <NetworkGlyph network={net} className="size-3.5" />
+                  {NETWORKS[net]?.label ?? c.network}
+                </span>
+                <div className="flex items-center gap-1">
+                  <Button size="sm" className="size-8 px-0" onClick={() => setRow(i, { perWeek: Math.max(0, c.perWeek - 1) })} disabled={c.perWeek <= 0} aria-label={`Un post de moins par semaine sur ${NETWORKS[net]?.label ?? c.network}`}>
+                    <Minus className="size-3.5" />
+                  </Button>
+                  <span className="tabular w-14 text-center text-[13px]">
+                    <span className="font-semibold">{c.perWeek}</span>
+                    <span className="text-ink-3"> /sem.</span>
+                  </span>
+                  <Button size="sm" className="size-8 px-0" onClick={() => setRow(i, { perWeek: Math.min(14, c.perWeek + 1) })} disabled={c.perWeek >= 14} aria-label={`Un post de plus par semaine sur ${NETWORKS[net]?.label ?? c.network}`}>
+                    <Plus className="size-3.5" />
+                  </Button>
+                </div>
+                <label className="ml-auto">
+                  <span className="sr-only">Format principal sur {NETWORKS[net]?.label ?? c.network}</span>
+                  <select value={c.format} onChange={(e) => setRow(i, { format: e.target.value as PlanFormat })} className={cn(inputClass, "h-8 py-0 pr-7 text-[12.5px]")}>
+                    {PLAN_FORMATS.map((f) => (
+                      <option key={f.value} value={f.value}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {c.why && <p className="basis-full text-[12px] text-ink-3">{c.why}</p>}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </>
   );
 }

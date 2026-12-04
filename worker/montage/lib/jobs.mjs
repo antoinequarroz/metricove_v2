@@ -19,6 +19,7 @@ import { withFont } from "./fonts.mjs";
 import { writePost } from "./post.mjs";
 import { readBrand } from "./brand.mjs";
 import { planContent } from "./plan.mjs";
+import { planMonth } from "./month.mjs";
 import { cleanMotion, makeMotion, renderPlan } from "./motion.mjs";
 import { reviseMotion, writeReelMarks } from "./motion-revise.mjs";
 import { directMotion } from "./motion-direct.mjs";
@@ -156,6 +157,13 @@ async function handleJob(api, cfg, { job, action, rushes = [], media }) {
       const brand = await readBrand(api, cfg, job, step);
       await api.patch(job.id, { status: "done", brand });
       log(`[${job.id.slice(0, 8)}] ${job.brand?.mode === "charte" ? "charte" : "stratégie"} lue et envoyée`);
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    }
+    if (action === "month") {
+      const month = await planMonth(cfg, job, step, dir);
+      await api.patch(job.id, { status: "done", month });
+      log(`[${job.id.slice(0, 8)}] plan du mois envoyé (${month.themes?.length ?? 0} thème(s))`);
       rmSync(dir, { recursive: true, force: true });
       return;
     }

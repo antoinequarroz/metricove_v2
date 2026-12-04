@@ -180,3 +180,66 @@ export function cleanPlanResult(raw: unknown, req: PlanRequest): PlanRequest["re
   items.sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
   return { items, notes: str(r.notes, 1200) };
 }
+
+/* ---------- Plan of the month (METRI-75) ---------- */
+
+/** Oldest worker that writes a plan of the month (action "month"). */
+export const MONTH_WORKER = "0.29.0";
+export const MAX_THEMES = 5;
+export const MAX_MONTH_ASK = 600;
+
+export type MonthTheme = { name: string; why: string };
+/** How often, and in which format, one network gets a post. */
+export type MonthCadence = { network: string; perWeek: number; format: PlanFormat; why: string };
+export type MonthPlan = { themes: MonthTheme[]; cadence: MonthCadence[]; notes: string };
+
+/** kind "plan", action "month": Claude proposes the plan of a month (themes, rhythm, format per network). */
+export type MonthRequest = {
+  project?: string;
+  /** "YYYY-MM". */
+  month: string;
+  networks: string[];
+  strategy: string;
+  /** What the statistics say (formats, moments, subjects), as plain sentences. */
+  results: string[];
+  /** What the networks did these last weeks, per network: posts and average interactions. */
+  activity: { network: string; posts: number; avg: number }[];
+  /** The plan shown before, and what Antoine asks to change in it (« moins de LinkedIn, un thème sur les coulisses »). */
+  previous?: MonthPlan;
+  ask?: string;
+  result?: MonthPlan;
+};
+
+/** The accepted plan of a project's month, kept in its settings. */
+export type SavedMonthPlan = MonthPlan & { month: string; acceptedAt: string };
+
+export function cleanMonthPlan(raw: unknown, networks: string[]): MonthPlan | string {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const themes: MonthTheme[] = [];
+  for (const t of (Array.isArray(r.themes) ? r.themes : []) as Record<string, unknown>[]) {
+    const name = str(t?.name, 60).replace(/\s+/g, " ");
+    if (name && !themes.some((x) => x.name.toLowerCase() === name.toLowerCase())) themes.push({ name, why: str(t?.why, 300) });
+    if (themes.length >= MAX_THEMES) break;
+  }
+  const cadence: MonthCadence[] = [];
+  for (const c of (Array.isArray(r.cadence) ? r.cadence : []) as Record<string, unknown>[]) {
+    const network = String(c?.network ?? "").toLowerCase();
+    if (!networks.includes(network) || cadence.some((x) => x.network === network)) continue;
+    const n = Math.round(Number(c?.perWeek));
+    const format = PLAN_FORMATS.find((f) => f.value === c?.format)?.value ?? "carrousel";
+    cadence.push({ network, perWeek: Number.isFinite(n) ? Math.min(14, Math.max(0, n)) : 2, format, why: str(c?.why, 300) });
+  }
+  if (!themes.length) return "Claude n'a proposé aucun thème";
+  if (!cadence.length) return "Claude n'a proposé de rythme pour aucun réseau";
+  cadence.sort((a, b) => networks.indexOf(a.network) - networks.indexOf(b.network));
+  return { themes, cadence, notes: str(r.notes, 1200) };
+}
+
+/** The plan as instructions for Claude when it proposes the posts of a period. */
+export function monthPlanLines(p: MonthPlan): string[] {
+  const label = (f: PlanFormat) => PLAN_FORMATS.find((x) => x.value === f)?.label.toLowerCase() ?? f;
+  return [
+    `Plan du mois accepté par Antoine. Thèmes : ${p.themes.map((t) => t.name).join(", ")}. Chaque post sert l'un de ces thèmes.`,
+    `Rythme par réseau : ${p.cadence.map((c) => `${c.network} ${c.perWeek} post${c.perWeek > 1 ? "s" : ""}/semaine, surtout en ${label(c.format)}`).join(" ; ")}.`,
+  ];
+}
