@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { mcpAuthorized, publicOrigin } from "@/server/mcp/keys";
 import { handleBody, SUPPORTED_VERSIONS } from "@/server/mcp/server";
+import { runInSpace } from "@/server/space";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,8 @@ const unauthorized = (req: Request) =>
   });
 
 export async function POST(req: Request) {
-  if (!mcpAuthorized(req.headers.get("authorization"))) return unauthorized(req);
+  const space = mcpAuthorized(req.headers.get("authorization"));
+  if (!space) return unauthorized(req);
   const version = req.headers.get("mcp-protocol-version");
   if (version && !SUPPORTED_VERSIONS.includes(version)) return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: `Unsupported protocol version: ${version}` } }, 400);
   const text = await req.text();
@@ -38,7 +40,8 @@ export async function POST(req: Request) {
   } catch {
     return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
   }
-  const out = handleBody(body);
+  // An agent reads only the space of its key (METRI-72).
+  const out = runInSpace(space, () => handleBody(body));
   return out === null ? new NextResponse(null, { status: 202, headers: CORS }) : json(out);
 }
 

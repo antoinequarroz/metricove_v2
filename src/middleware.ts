@@ -1,25 +1,41 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { safeEqual, SESSION_COOKIE, validMediaSignature } from "./server/auth";
 import { currentSessionToken, mediaSecret } from "./server/password";
+import { ALL_SPACES, MAIN_SPACE, signSpace, SPACE_COOKIE, SPACE_HEADER, spaceSession, verifySpace } from "./server/space";
 import { isWorkerRoute, WORKER_TOKEN_PREFIX, workerOfToken } from "./server/worker-tokens";
+
+/** Routes of the whole app, not of one space (METRI-72, first part): only Antoine's space reaches them. */
+const MAIN_ONLY = /^\/(api\/(settings|mcp\/keys|hermes|accounts\/sync|montage\/rushes|montage\/worker|library|broll|oauth\/authorize)|oauth\/authorize)(\/|$)/;
+
+/**
+ * Lets the request through, in a space (METRI-72): the route reads it from a header the middleware signs, and a
+ * header sent by the browser itself is always removed. Without a space, the route decides (the MCP server).
+ */
+function pass(req: NextRequest, space?: string) {
+  const headers = new Headers(req.headers);
+  headers.delete(SPACE_HEADER);
+  if (space) headers.set(SPACE_HEADER, signSpace(space, mediaSecret()));
+  return NextResponse.next({ request: { headers } });
+}
 
 // Everything is private once a password is set (APP_PASSWORD, or the one changed in Réglages).
 // Scripts (Hermes, Claude Code) can use "Authorization: Bearer <API_TOKEN>" on /api routes.
 export async function middleware(req: NextRequest) {
   // Called by AI agents and their servers, never with the cookie: the MCP server (it checks its own
   // key), the OAuth discovery documents and the code exchange, and the public feed of published videos. The consent page itself stays private.
-  if (/^\/(mcp|api\/mcp|api\/oauth\/(register|token|metadata|protected-resource)|api\/public\/videos|\.well-known\/.*)$/.test(req.nextUrl.pathname)) return NextResponse.next();
+  if (/^\/(mcp|api\/mcp|api\/oauth\/(register|token|metadata|protected-resource)|api\/public\/videos|\.well-known\/.*)$/.test(req.nextUrl.pathname)) return pass(req);
 
   const expected = await currentSessionToken();
-  if (!expected) return NextResponse.next();
+  if (!expected) return pass(req, MAIN_SPACE);
 
   const apiToken = process.env.API_TOKEN;
   const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  if (apiToken && bearer && req.nextUrl.pathname.startsWith("/api/") && safeEqual(bearer, apiToken)) return NextResponse.next();
+  if (apiToken && bearer && req.nextUrl.pathname.startsWith("/api/") && safeEqual(bearer, apiToken)) return pass(req, MAIN_SPACE);
 
   // A render machine's own token (METRI-69): only the routes a worker calls, and only while it is not revoked.
   if (bearer?.startsWith(WORKER_TOKEN_PREFIX) && req.nextUrl.pathname.startsWith("/api/")) {
-    if (isWorkerRoute(req.method, req.nextUrl.pathname) && workerOfToken(bearer)) return NextResponse.next();
+    // A render machine works for every space.
+    if (isWorkerRoute(req.method, req.nextUrl.pathname) && workerOfToken(bearer)) return pass(req, ALL_SPACES);
     return NextResponse.json({ error: "Jeton de machine de rendu refusé (révoqué, inconnu, ou route hors du travail d'un worker)" }, { status: 401 });
   }
 
@@ -28,10 +44,18 @@ export async function middleware(req: NextRequest) {
   const media = req.nextUrl.pathname.match(/^\/api\/media\/([^/]+)\/(file|cover)$/);
   const signed = media && (media[2] === "file" ? media[1] : `${media[1]}:cover`);
   if ((req.method === "GET" || req.method === "HEAD") && signed && (await validMediaSignature(signed, req.nextUrl.searchParams.get("exp"), req.nextUrl.searchParams.get("sig"), mediaSecret())))
-    return NextResponse.next();
+    return pass(req, ALL_SPACES);
 
   const cookie = req.cookies.get(SESSION_COOKIE)?.value;
-  if (cookie && safeEqual(cookie, expected)) return NextResponse.next();
+  // The space of the person signed in: set at sign-in, signed; the password is Antoine's ("main").
+  if (cookie && safeEqual(cookie, expected)) return pass(req, MAIN_SPACE);
+  // Someone else, signed in with the Compte Postmelo: a session bound to their space (METRI-72).
+  const space = verifySpace(req.cookies.get(SPACE_COOKIE)?.value, mediaSecret());
+  if (cookie && space && space !== ALL_SPACES && safeEqual(cookie, spaceSession(expected, space))) {
+    // What is shared by the whole app stays Antoine's until each space has its own (réglages, clés, rushes du Mac…).
+    if (MAIN_ONLY.test(req.nextUrl.pathname)) return NextResponse.json({ error: "Réservé au propriétaire de Metricove" }, { status: 403 });
+    return pass(req, space);
+  }
 
   if (req.nextUrl.pathname.startsWith("/api/")) return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
   const url = req.nextUrl.clone();

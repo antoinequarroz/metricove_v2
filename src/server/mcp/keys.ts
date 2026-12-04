@@ -1,4 +1,5 @@
 import "server-only";
+import { MAIN_SPACE } from "../space";
 import crypto from "node:crypto";
 import { safeEqual } from "../auth";
 import { db } from "../db";
@@ -25,17 +26,20 @@ export function publicOrigin(req: Request): string {
   return `${proto}://${host}`;
 }
 
-/** True when the "Authorization: Bearer …" header opens the MCP server. Notes when a key was last used. */
-export function mcpAuthorized(header: string | null): boolean {
+/**
+ * The space the "Authorization: Bearer …" header opens the MCP server in (METRI-72), or false. Notes when a key
+ * was last used.
+ */
+export function mcpAuthorized(header: string | null): string | false {
   const token = header?.replace(/^Bearer\s+/i, "").trim();
   if (!token || token.length > 200) return false;
   const apiToken = process.env.API_TOKEN;
-  if (apiToken && safeEqual(token, apiToken)) return true;
+  if (apiToken && safeEqual(token, apiToken)) return MAIN_SPACE;
   if (!token.startsWith(TOKEN_PREFIX)) return false;
-  const r = db().prepare("select id, last_used_at from mcp_tokens where token_hash = ?").get(sha256(token)) as { id: string; last_used_at: string | null } | undefined;
+  const r = db().prepare("select id, last_used_at, space_id from mcp_tokens where token_hash = ?").get(sha256(token)) as { id: string; last_used_at: string | null; space_id: string } | undefined;
   if (!r) return false;
   if (!r.last_used_at || Date.now() - new Date(r.last_used_at).getTime() > 60_000) db().prepare("update mcp_tokens set last_used_at = ? where id = ?").run(now(), r.id);
-  return true;
+  return r.space_id || MAIN_SPACE;
 }
 
 export type McpKey = { id: string; name: string; createdAt: string; lastUsedAt: string | null };
