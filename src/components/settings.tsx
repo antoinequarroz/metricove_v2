@@ -12,6 +12,7 @@ import { AudioSection, ModelSection } from "./audio-settings";
 import { CostSection } from "./cost-settings";
 import { MailSection } from "./mail-settings";
 import { StyleProfiles } from "./style-profiles";
+import { TregSection } from "./treg-settings";
 import { WorkerSection } from "./worker-settings";
 import { Button } from "./ui";
 
@@ -97,6 +98,7 @@ export function SettingsPage() {
             </Group>
             <Group id="connexions" title="Comptes et connexions">
               <AccountsSection delay={40} />
+              {overview && overview.publisher.name !== "postiz" && <TregSection delay={45} />}
               {overview?.publisher.name === "treg" && <FacebookSection />}
             </Group>
             <Group id="ia" title="IA et vidéos">
