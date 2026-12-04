@@ -4,7 +4,7 @@ import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { CalendarCheck, CalendarPlus, CalendarRange, RotateCcw, X as XIcon, Check, Clapperboard, Compass, FileText, GalleryHorizontalEnd, Image as ImageIcon, Lightbulb, Minus, Plus, Save, Sparkles, Trash2, TrendingUp, Type, Video } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import type { MontageJob } from "@/lib/montage";
 import { NETWORKS, NetworkGlyph } from "@/lib/networks";
@@ -317,7 +317,7 @@ const readPlaced = (jobId: string): string[] => {
 };
 
 function PlanCard({ project, hasStrategy, ideas, save }: { project: Project; hasStrategy: boolean; ideas: { id: string; text: string }[]; save: Save }) {
-  const plan = useProjectJob(project.id, (j) => j.kind === "plan" && !j.month);
+  const plan = useProjectJob(project.id, (j) => j.kind === "plan" && !j.month && !j.plan?.weekly);
   const old = workerTooOld(plan.worker);
   const tomorrow = useMemo(() => localDay(new Date(Date.now() + 86_400_000)), []);
   const [from, setFrom] = useState(tomorrow);
@@ -826,6 +826,7 @@ function MonthPlanCard({ project, hasStrategy }: { project: Project; hasStrategy
               </Button>
             )}
           </div>
+          {!isProposal && shown === data.thisMonth && <WeeklyIdeasBox projectId={project.id} />}
         </>
       ) : (
         !running && (
@@ -926,5 +927,96 @@ function MonthPlanEditor({ plan, onChange }: { plan: MonthPlan; onChange: (p: Mo
         </ul>
       </div>
     </>
+  );
+}
+
+/* ---------- Idées du lundi (METRI-76) ---------- */
+
+type WeeklyIdeas = { on: boolean; create: boolean; lastWeek?: string; lastJob?: string; lastAt?: string; lastCount?: number; lastError?: string };
+
+/** Every Monday at 6:00, the week fills itself from the accepted plan: the posts arrive in « À valider ». */
+function WeeklyIdeasBox({ projectId }: { projectId: string }) {
+  const url = `/api/projects/${encodeURIComponent(projectId)}/weekly-ideas`;
+  const [w, setW] = useState<WeeklyIdeas>();
+  const [busy, setBusy] = useState(false);
+  const run = useProjectJob(projectId, (j) => j.kind === "plan" && !!j.plan?.weekly);
+  const load = useCallback(() => {
+    fetch(url)
+      .then((r) => (r.ok ? r.json() : undefined))
+      .then((b) => b && setW(b.weekly))
+      .catch(() => {});
+  }, [url]);
+  useEffect(load, [load]);
+  // The request just ended: read again what came of it.
+  const runStatus = run.job?.status;
+  useEffect(() => {
+    if (runStatus === "done") load();
+  }, [runStatus, load]);
+
+  const call = async (init: RequestInit) => {
+    setBusy(true);
+    try {
+      const r = await fetch(url, { ...init, headers: { "content-type": "application/json" } });
+      const b = (await r.json().catch(() => ({}))) as { weekly?: WeeklyIdeas; error?: string; job?: { count?: number } };
+      if (!r.ok) throw new Error(b.error ?? "Erreur");
+      if (b.weekly) setW(b.weekly);
+      return b;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const set = (patch: Partial<WeeklyIdeas>) =>
+    call({ method: "PUT", body: JSON.stringify(patch) })
+      .then(() => patch.on !== undefined && toast.success(patch.on ? "Idées du lundi activées" : "Idées du lundi coupées", { description: patch.on ? "Lundi à 6 h, la semaine se remplit d'après ce plan." : undefined }))
+      .catch((e) => toast.error("Non enregistré", { description: (e as Error).message }));
+  const now = () =>
+    call({ method: "POST" })
+      .then((b) => {
+        run.refresh();
+        toast.success("Claude prépare la semaine", { description: `${b.job?.count ?? ""} post${(b.job?.count ?? 0) > 1 ? "s" : ""} à venir dans « À valider ».` });
+      })
+      .catch((e) => toast.error("Pas lancé", { description: (e as Error).message }));
+
+  if (!w) return null;
+  const running = run.running && run.job?.id === w.lastJob;
+  return (
+    <div className="rounded-lg border border-line bg-surface-2/50">
+      <label className="flex cursor-pointer items-center gap-3 px-3 py-2.5">
+        <CalendarCheck className="size-4 shrink-0 text-accent" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] font-medium">Remplir la semaine chaque lundi à 6 h</span>
+          <span className="block text-[12px] text-ink-3">Claude propose les posts d&apos;après ce plan, chacun avec un format. Ils arrivent dans « À valider », rien ne part sans toi.</span>
+        </span>
+        <input type="checkbox" role="switch" checked={w.on} disabled={busy} onChange={(e) => void set({ on: e.target.checked })} className="size-4 accent-[var(--accent)]" />
+      </label>
+      <div className="flex flex-col gap-2 border-t border-line px-3 py-2.5">
+        <label className="flex cursor-pointer items-center gap-2 text-[12.5px] text-ink-2">
+          <input type="checkbox" checked={w.create} disabled={busy} onChange={(e) => void set({ create: e.target.checked })} className="size-3.5 accent-[var(--accent)]" />
+          Lancer aussi les carrousels, photos et reels dans leur format
+        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="min-w-0 flex-1 text-[12px] text-ink-3">
+            {running ? (
+              "Claude prépare les posts de la semaine…"
+            ) : w.lastAt && w.lastCount ? (
+              <>
+                {w.lastCount} post{w.lastCount > 1 ? "s préparés" : " préparé"} le {format(new Date(w.lastAt), "EEEE d MMMM", { locale: fr })} ·{" "}
+                <Link href="/a-valider" className="font-medium text-accent">
+                  Ouvrir « À valider »
+                </Link>
+              </>
+            ) : w.lastAt && w.lastError ? (
+              <span className="text-warn">Dernier lundi : {w.lastError}.</span>
+            ) : (
+              "Pas encore lancé."
+            )}
+          </p>
+          <Button size="sm" onClick={() => void now()} disabled={busy || running}>
+            <Sparkles className="size-3.5" />
+            Remplir cette semaine maintenant
+          </Button>
+        </div>
+      </div>
+    </div>
   );
 }

@@ -12,6 +12,7 @@ import type { Post } from "@/lib/types";
 import { nextRetry } from "@/lib/delivery";
 import { alertFailure, budgetAlerts, watchWorker, morningDigest } from "./alerts";
 import { weeklyReport } from "./weekly-report";
+import { weeklyIdeas } from "./weekly-ideas";
 
 const g = globalThis as unknown as { __metricoveTimer?: NodeJS.Timeout; __metricoveBusy?: boolean; __metricoveAgain?: boolean };
 
@@ -36,6 +37,8 @@ export async function tick() {
     await morningDigest();
     await weeklyReport();
     await budgetAlerts();
+    // Idées du lundi (METRI-76): Monday from 6:00, the week of the projects that ask for it.
+    await weeklyIdeas();
   } catch (e) {
     console.error("[scheduler]", e);
   } finally {

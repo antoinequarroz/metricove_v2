@@ -47,6 +47,8 @@ export type PostReview = {
    * (render, carousel and photo only), or it failed.
    */
   remake?: { kind: RemakeKind; jobId: string; at: string; state: "pending" | "render" | "failed"; error?: string };
+  /** Idées du lundi (METRI-76): the idea the post comes from, with the format Claude proposes for it and why. */
+  idea?: { text: string; format: string; why?: string; pillar?: string };
 };
 
 export type Account = {

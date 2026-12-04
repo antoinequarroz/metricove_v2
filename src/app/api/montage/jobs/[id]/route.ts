@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { applyWeekly } from "@/server/weekly-ideas";
 import { cleanEffort, cleanModel } from "@/lib/audio-ai";
 import { addUsage, cleanUsage } from "@/lib/costs";
 import { isVideoJob, MAX_ASSET_COUNT, PASSAGE_WORKER, MAX_RULES, MAX_SENT_NOTES, REEL_TARGETS, REEL_VIDEO } from "@/lib/montage";
@@ -366,7 +367,10 @@ export async function PATCH(req: Request, { params }: Ctx) {
     const result = cleanPlanResult(b.plan, job.plan);
     if (typeof result === "string") return NextResponse.json({ error: result }, { status: 400 });
     job.plan.result = result;
-    return NextResponse.json({ job: pageJob(release(job, "done")) });
+    const done = release(job, "done");
+    // Idées du lundi (METRI-76): the posts go to « À valider » by themselves.
+    if (job.plan.weekly) applyWeekly(done);
+    return NextResponse.json({ job: pageJob(done) });
   }
   if (b.step !== undefined || b.progress !== undefined || b.phase !== undefined) {
     // Only while the job is the Mac's: a report on a job nobody holds (finished, cancelled, or waiting in the queue
