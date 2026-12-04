@@ -25,7 +25,16 @@ treg org agent-new metricove                                       # affiche le 
 
 ## Brancher Metricove
 
-Dans le `.env` de Metricove :
+Dans **Réglages → Comptes et connexions → Équipes treg** (METRI-25) :
+
+1. Donne un nom à l'équipe (par exemple `perso`, `ig2` : lettres minuscules, chiffres ou `_`).
+2. Colle le jeton affiché par `treg org agent-new metricove`. Metricove le vérifie auprès de treg, le chiffre (AES-256-GCM, la même clé que les secrets des machines de rendu : `METRICOVE_SECRETS_KEY` ou `DATA_DIR/secrets.key`) et ne le réaffiche jamais.
+3. Choisis, si tu veux, le **projet** de l'équipe : ses comptes y sont ajoutés tout de suite, puis à chaque synchronisation.
+4. Dans **Comptes**, clique sur « Synchroniser » : Metricove lit chaque équipe et importe ses comptes.
+
+Pas de redémarrage. Avec au moins une équipe dans Réglages, Metricove publie avec treg même sans `PUBLISHER` dans le `.env` ; seul `PUBLIC_URL` reste nécessaire.
+
+Le `.env` marche toujours, en secours. Ses équipes sont listées dans Réglages, en lecture seule :
 
 ```env
 PUBLISHER=treg
@@ -33,7 +42,7 @@ PUBLIC_URL=https://metricove.postmelo.ch
 TREG_TOKENS=perso:<jeton>,ig2:<jeton>,ig3:<jeton>
 ```
 
-Puis recrée le conteneur. Dans **Comptes**, clique sur « Synchroniser » : Metricove lit chaque équipe et importe ses comptes.
+Une équipe présente des deux côtés prend le jeton de Réglages. Pour passer du `.env` à Réglages : ajoute l'équipe sous le même nom, vérifie qu'elle est lue, puis retire-la de `TREG_TOKENS`. Si la clé de chiffrement change, les jetons de Réglages deviennent illisibles : retire et rajoute les équipes.
 
 ## Ce que fait chaque réseau
 

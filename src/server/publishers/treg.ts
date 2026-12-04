@@ -5,25 +5,19 @@ import { signedCoverUrl, signedMediaUrl } from "../media-url";
 import { readMedia } from "../media-store";
 import type { MediaFile, Publisher } from "./types";
 import { fetchTregStats } from "./treg-stats";
+import { allTregTokens } from "../treg-teams";
 
 // treg (https://treg.to) relays calls to each network's API with its own OAuth apps,
 // using the accounts connected in treg. Path parameters go in the query string.
 //
 // treg keeps one connected account per network and per team. To publish on two
-// Instagram accounts, connect them in two treg teams and give one token per team:
+// Instagram accounts, connect them in two treg teams and give one token per team: in Réglages → treg
+// (METRI-25, stored encrypted), or in the .env, still read after them:
 //   TREG_TOKENS=perso:<token>,studio:<token>   (or TREG_TOKEN=<token> for a single team)
 const base = () => (process.env.TREG_URL ?? "https://treg.to").replace(/\/+$/, "");
 
-/** Team label → agent token. */
-export function tregTokens(): Map<string, string> {
-  const map = new Map<string, string>();
-  if (process.env.TREG_TOKEN) map.set("main", process.env.TREG_TOKEN.trim());
-  for (const entry of (process.env.TREG_TOKENS ?? "").split(",")) {
-    const i = entry.indexOf(":");
-    if (i > 0) map.set(entry.slice(0, i).trim(), entry.slice(i + 1).trim());
-  }
-  return map;
-}
+/** Team label → agent token: the teams of Réglages, then those of the .env (treg-teams.ts). */
+export const tregTokens = (): Map<string, string> => allTregTokens();
 
 type CallInit = {
   method?: string;
@@ -803,7 +797,7 @@ export const tregPublisher: Publisher = {
   label: "treg",
   status() {
     const n = tregTokens().size;
-    if (!n) return { ready: false, detail: "TREG_TOKEN manquant" };
+    if (!n) return { ready: false, detail: "Aucune équipe treg : ajoutez-en une dans Réglages → Comptes et connexions" };
     if (!process.env.PUBLIC_URL) return { ready: false, detail: "PUBLIC_URL manquant (adresse publique de Metricove)" };
     return { ready: true, detail: n > 1 ? `treg.to · ${n} équipes` : "treg.to" };
   },
@@ -842,7 +836,7 @@ async function syncAll() {
       }
     }
     if (!all.length && warnings.length) throw new Error(warnings[0]);
-    if (!all.length) throw new Error("Aucun compte trouvé dans treg : vérifiez les connexions et les jetons (TREG_TOKENS)");
+    if (!all.length) throw new Error("Aucun compte trouvé dans treg : vérifiez les connexions et les jetons des équipes (Réglages → treg)");
     return { accounts: all, warnings };
   }
 }
