@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
+import { aiStatus } from "@/server/ai-status";
 import { claudeSecretInfo } from "@/server/worker-secrets";
 import { createWorkerToken, listWorkerTokens } from "@/server/worker-tokens";
 
 export const dynamic = "force-dynamic";
 
-/** The render machines' tokens (never their value) and the connection of Claude they get (never the secret). */
+/** The render machines' tokens (never their value), the connection of Claude they get (never the secret) and its state (METRI-24). */
 export async function GET() {
-  return NextResponse.json({ tokens: listWorkerTokens(), claude: claudeSecretInfo() }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ tokens: listWorkerTokens(), claude: claudeSecretInfo(), ai: aiStatus() }, { headers: { "Cache-Control": "no-store" } });
 }
 
 /** A new token for a render machine: its value is in this answer only, never again. */

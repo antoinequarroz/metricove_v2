@@ -12,6 +12,7 @@ import { markSent, notesAsMarks } from "@/server/review-notes";
 import { ingestVideo } from "@/server/media";
 import { applyCaptionRevision, failCaptionRevision, failRemake, remakeWritten } from "@/server/post-review";
 import { cleanEdl, cleanMarks, cleanReel, deleteJob, dropPreviews, EMPTY_EDL, getJob, addVersion, handToMac, pageJob, previewPath, queue, release, reportRun, restoreReel, saveJob, staleWrite, touchJob, touchWorker, workerKind, workerStatus } from "@/server/montage";
+import { claudeAnswered, claudeFailed } from "@/server/ai-status";
 import fs from "node:fs";
 import { atLeast } from "@/lib/worker-version";
 import { cleanCharteResult, cleanMonthPlan, cleanPlanResult, cleanStrategyResult } from "@/lib/strategy";
@@ -96,8 +97,11 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (!job) return NextResponse.json({ error: "Montage introuvable" }, { status: 404 });
   // What a worker's run cost: counted whatever became of the job (done, failed, cancelled), never anything else.
   if (b.usage !== undefined) {
-    job.usage = addUsage(job.usage, cleanUsage(b.usage), workerKind(req));
+    const run = cleanUsage(b.usage);
+    job.usage = addUsage(job.usage, run, workerKind(req));
     saveJob(job);
+    // Claude answered in this run: its connection works on this machine (METRI-24).
+    if ((run.claudeCalls ?? 0) > 0) claudeAnswered(workerKind(req));
     return NextResponse.json({ ok: true });
   }
   const busy = job.action !== null;
@@ -263,6 +267,9 @@ export async function PATCH(req: Request, { params }: Ctx) {
   const fromWorker = b.status !== undefined || b.step !== undefined || b.progress !== undefined || b.phase !== undefined;
   // The tail of a run that is over (stopped, cancelled, taken back, or a new request queued after a stop): stored
   // nowhere, so that it neither cancels the next request nor brings an old run back on screen.
+  // A refused login or the subscription's limit: shown in Réglages and the sidebar (METRI-24). Kept even from a run
+  // that is over: what Claude answered says how the connection is, whatever became of the job.
+  if (b.status === "failed") claudeFailed(workerKind(req), b.error);
   const stale = fromWorker ? staleWrite(job, b.run, undefined, workerKind(req)) : undefined;
   if (stale) return NextResponse.json({ error: stale }, { status: 409 });
   if (b.status === "failed") {
