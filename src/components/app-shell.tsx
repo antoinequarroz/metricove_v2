@@ -16,6 +16,8 @@ import { Composer } from "./composer";
 import { CommandMenu } from "./command-menu";
 import { VideoPlayer } from "./video-player";
 import { ProjectMark, ProjectSwitcher } from "./projects";
+import { SuiteMenu } from "./suite-menu";
+import type { SuiteApp } from "@/lib/suite";
 
 const NAV: { href: string; label: string; Icon: typeof Settings; soon?: boolean; countKey?: "videos" | "review" }[] = [
   { href: "/calendar", label: "Calendrier", Icon: CalendarDays },
@@ -27,7 +29,7 @@ const NAV: { href: string; label: string; Icon: typeof Settings; soon?: boolean;
   { href: "/settings", label: "Réglages", Icon: Settings },
 ];
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ children, suite = [] }: { children: React.ReactNode; suite?: SuiteApp[] }) {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
 
@@ -79,9 +81,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex h-dvh min-h-0">
-      <Sidebar />
+      <Sidebar suite={suite} />
       <main className="flex min-w-0 flex-1 flex-col p-2 pl-0 max-md:p-0">
-        <MobileBar />
+        <MobileBar suite={suite} />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-surface/70 shadow-card backdrop-blur-xl max-md:rounded-none max-md:border-0">
           {ready && <FailureBanner />}
           {error && !useStore.getState().loaded ? (
@@ -113,7 +115,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Sidebar() {
+function Sidebar({ suite }: { suite: SuiteApp[] }) {
   const pathname = usePathname();
   const accounts = useProjectAccounts();
   const projects = useStore((s) => s.projects);
@@ -139,6 +141,7 @@ function Sidebar() {
         <Logo />
         <span className="text-[15px] font-semibold tracking-[-0.01em]">Metricove</span>
         <span className="ml-auto rounded-md border border-line px-1.5 py-px font-mono text-[10px] text-ink-3">v2</span>
+        <SuiteMenu apps={suite} className="-mr-1" />
       </div>
 
       <div className="mb-3 flex gap-1.5">
@@ -287,7 +290,7 @@ function FailureBanner() {
   );
 }
 
-function MobileBar() {
+function MobileBar({ suite }: { suite: SuiteApp[] }) {
   const pathname = usePathname();
   const openComposer = useStore((s) => s.openComposer);
   return (
@@ -303,7 +306,8 @@ function MobileBar() {
           <Icon className="size-[18px]" />
         </Link>
       ))}
-      <button onClick={() => openComposer()} aria-label="Nouveau post" className="press ml-auto flex size-9 items-center justify-center rounded-lg bg-accent text-accent-ink">
+      <SuiteMenu apps={suite} align="right" className="ml-auto" />
+      <button onClick={() => openComposer()} aria-label="Nouveau post" className="press flex size-9 items-center justify-center rounded-lg bg-accent text-accent-ink">
         <Plus className="size-4" strokeWidth={2.4} />
       </button>
     </div>
