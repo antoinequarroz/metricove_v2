@@ -2,6 +2,7 @@ import "server-only";
 import { claimDuePosts, getMediaRow, listAccounts, releaseStuckPosts, savePost } from "./db";
 import { scanInbox } from "./media";
 import { mediaRef, offloadMedia } from "./media-store";
+import { offloadRushes } from "./montage";
 import { storeConfig } from "./object-store";
 import { refreshStatsIfStale } from "./stats";
 import { getPublisher } from "./publishers";
@@ -103,7 +104,9 @@ export function startScheduler(intervalMs = 15_000) {
   // while to send, and a publication never waits for it. A failure leaves the file on the disk, tried again later.
   if (storeConfig()) {
     setInterval(() => void offloadMedia().catch((e) => console.error("[stockage]", e)), 30_000);
-    console.log("[stockage] stockage objet actif : les nouveaux fichiers de la bibliothèque y partent");
+    // The rushes filmed in the Studio too, until the Mac takes them (METRI-68, second part).
+    setInterval(() => void offloadRushes().catch((e) => console.error("[stockage]", e)), 30_000);
+    console.log("[stockage] stockage objet actif : les nouveaux fichiers de la bibliothèque et les rushes y partent");
   }
   console.log(`[scheduler] démarré (${getPublisher().label}, toutes les ${intervalMs / 1000}s)`);
 }

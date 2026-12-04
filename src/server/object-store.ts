@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
 // Object storage compatible with S3 (METRI-68): the library's videos, photos and covers can live there instead of on
 // the server's disk. Any provider that speaks S3 works (Infomaniak or Exoscale in Switzerland, Cloudflare R2, AWS…):
@@ -122,4 +123,21 @@ export async function readObject(cfg: StoreConfig, key: string) {
   const res = await fetch(presign(cfg, "GET", key, 600));
   if (!res.ok) throw await failure(res, "la lecture");
   return Buffer.from(await res.arrayBuffer());
+}
+
+/** `len` bytes of `key` from byte `start` (a Range request: reading an MP4's header without downloading the video). */
+export async function readRange(cfg: StoreConfig, key: string, start: number, len: number) {
+  if (len <= 0) return Buffer.alloc(0);
+  const res = await fetch(presign(cfg, "GET", key, 300), { headers: { range: `bytes=${start}-${start + len - 1}` } });
+  if (!res.ok) throw await failure(res, "la lecture");
+  const buf = Buffer.from(await res.arrayBuffer());
+  // A server that ignores Range sends the whole object (200): keep the part asked for.
+  return res.status === 206 ? buf : buf.subarray(start, start + len);
+}
+
+/** Downloads `key` into the file `dest` (streamed). */
+export async function downloadTo(cfg: StoreConfig, key: string, dest: string) {
+  const res = await fetch(presign(cfg, "GET", key, 3600));
+  if (!res.ok || !res.body) throw await failure(res, "la lecture");
+  await pipeline(Readable.fromWeb(res.body as import("node:stream/web").ReadableStream), fs.createWriteStream(dest));
 }

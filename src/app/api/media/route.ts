@@ -2,8 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { DATA_DIR } from "@/server/db";
-import { ingestMedia, isMediaFile, MEDIA_FORMATS, MediaError, type VideoMeta } from "@/server/media";
-import { takeUpload, UploadError } from "@/server/montage";
+import { ingestMedia, ingestStoredVideo, isMediaFile, MEDIA_FORMATS, MediaError, VIDEO_EXT, type VideoMeta } from "@/server/media";
+import { materializeUpload, takeUpload, UploadError } from "@/server/montage";
 
 export const dynamic = "force-dynamic";
 
@@ -19,14 +19,18 @@ export async function POST(req: Request) {
     const b = (await req.json().catch(() => ({}))) as VideoMeta & { upload?: string; post?: VideoMeta };
     if (!b.upload) return NextResponse.json({ error: "Champ « upload » manquant" }, { status: 400 });
     try {
+      // A direct upload (METRI-68): a video (mp4, mov, m4v) stays in the bucket; anything else comes to the disk first.
+      await materializeUpload(b.upload, { keepVideo: true });
       const up = takeUpload(b.upload);
       if (!isMediaFile(up.name)) {
         fs.rmSync(up.file, { force: true });
         return NextResponse.json({ error: MEDIA_FORMATS }, { status: 415 });
       }
       const source = b.source === "upload" || b.source === "hermes" || b.source === "claude-code" ? b.source : undefined;
+      const meta = { ...b.post, title: b.title ?? b.post?.title, source };
+      if (up.key && VIDEO_EXT.has(path.extname(up.name).toLowerCase())) return NextResponse.json(await ingestStoredVideo(up.key, up.name, meta), { status: 201 });
       try {
-        return NextResponse.json(ingestMedia(up.file, up.name, { ...b.post, title: b.title ?? b.post?.title, source }), { status: 201 });
+        return NextResponse.json(ingestMedia(up.file, up.name, meta), { status: 201 });
       } catch (e) {
         fs.rmSync(up.file, { force: true });
         throw e;

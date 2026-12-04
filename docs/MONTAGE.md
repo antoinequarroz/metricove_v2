@@ -22,6 +22,9 @@ Un rush est un fichier vidéo brut.
 - `origin: "upload"` : filmé dans le Studio ou envoyé depuis le téléphone. Le fichier transite par le VPS :
   le worker le télécharge (`GET /api/montage/rushes/:id/file`), le range dans le dossier du Mac,
   puis le libère (`DELETE /api/montage/rushes/:id/file`). Le rush devient alors `origin: "mac"`.
+  Avec un stockage objet (METRI-68, `S3_*`), le serveur range le fichier dans le bucket en attendant (`rushes/<nom>`,
+  toutes les 30 s) : `GET …/file` répond alors 302 vers un lien signé (1 h). Le worker ≥ 0.30.0 suit cette redirection
+  lui-même, sans son jeton ; `DELETE …/file` supprime l'objet.
 
 `POST /api/montage/rushes/scan` — corps : `{ "rushes": [{ "path", "name", "size", "duration", "mtime", "thumb"? }] }`
 (`thumb` = petite image JPEG en data URL, ≤ 30 Ko). Remplace la liste des rushes `mac`.
@@ -34,6 +37,18 @@ Le serveur refuse les corps de plus de 10 Mo. Tout fichier passe donc par morcea
 1. `POST /api/uploads` `{ "name": "prise-1.webm", "size": 123456 }` → `{ "id" }` (refusé avec 507 si le disque est trop plein)
 2. `PUT /api/uploads/:id?offset=<octets déjà envoyés>` avec le morceau brut en corps → `{ "received" }`
 3. L'`id` sert ensuite dans les autres appels (`upload`). Un envoi non utilisé est effacé après 24 h.
+
+**Envoi direct vers le stockage objet (METRI-68, worker ≥ 0.30.0)** : `POST /api/uploads` `{ "name", "size", "direct": true }`.
+Avec les variables `S3_*`, la réponse porte `put`, un lien signé (6 h) : le worker y envoie le fichier entier
+(`PUT`, `content-length`, sans son jeton), puis `POST /api/uploads/:id` (le serveur vérifie la taille dans le bucket →
+`{ "received", "complete": true }`, sinon 409). L'`id` sert ensuite comme d'habitude. Sans stockage objet (ou avec un
+serveur plus ancien), la réponse n'a pas de `put` : le même `id` reçoit les morceaux. Si le `PUT` échoue, le worker
+repart par morceaux sur un nouvel envoi.
+- Bibliothèque (`/final`, `POST /api/media`) : une vidéo mp4, mov ou m4v reste dans le bucket (`s3:media/<id>.mp4`),
+  sa durée et son cadre sont lus dans l'en-tête MP4 par requêtes Range, sans la télécharger.
+- Aperçus des versions (`/versions`, `/versions/:n/preview`), photos et rushes : le serveur ramène le fichier sur son
+  disque (avant de lire le job : la suite reste synchrone), puis supprime l'objet.
+- Un envoi direct n'accepte pas de morceaux (409).
 
 `POST /api/media` accepte aussi `{ "upload", "title"?, "post"? }` en JSON : c'est la voie à prendre pour toute vidéo de plus de 10 Mo (Claude Code, Hermes).
 

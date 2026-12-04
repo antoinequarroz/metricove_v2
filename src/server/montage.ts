@@ -6,6 +6,8 @@ import { atLeast } from "@/lib/worker-version";
 import type { Look } from "@/lib/profiles";
 import { DATA_DIR, db, setSetting } from "./db";
 import { removeSources } from "./sources";
+import { deleteObject, downloadTo, isStored, keyOf, objectSize, presign, putFile, STORED, storeConfig } from "./object-store";
+import { mimeOfFile } from "@/lib/formats";
 
 /* ---------- Tables ---------- */
 
@@ -40,6 +42,8 @@ function init() {
     );
     create table if not exists kv (key text primary key, value text not null);
   `);
+  // Direct uploads (METRI-68): the file goes from the worker straight to object storage, under `key`.
+  if (!(conn.prepare("pragma table_info(uploads)").all() as { name: string }[]).some((c) => c.name === "key")) conn.exec("alter table uploads add column key text");
   ready = true;
   return conn;
 }
@@ -66,20 +70,35 @@ export function freeDisk() {
   }
 }
 
-type UploadRow = { id: string; name: string; size: number; received: number; created_at: number };
+type UploadRow = { id: string; name: string; size: number; received: number; created_at: number; key: string | null };
 
 const uploadPath = (id: string) => path.join(dir("uploads"), `${path.basename(id)}.part`);
 
-export function createUpload(name: string, size: number) {
+/** How long the worker has to send a direct upload (a slow home connection and a long video). */
+const DIRECT_PUT_HOURS = 6;
+
+/**
+ * Starts an upload. By default the file comes in chunks to PUT /api/uploads/:id. With `direct` and object storage set
+ * (METRI-68), it goes straight to the bucket instead: the answer carries `put`, a signed link the sender PUTs the
+ * whole file to, then POST /api/uploads/:id says it is there. Without object storage, `direct` is ignored.
+ */
+export function createUpload(name: string, size: number, opts: { direct?: boolean } = {}) {
   cleanUploads();
   if (!Number.isFinite(size) || size <= 0) throw new UploadError("Taille de fichier invalide", 400);
-  if (freeDisk() - size < DISK_RESERVE) throw new UploadError("Le serveur n'a plus assez de place pour ce fichier", 507);
+  const cfg = opts.direct ? storeConfig() : undefined;
+  if (!cfg && freeDisk() - size < DISK_RESERVE) throw new UploadError("Le serveur n'a plus assez de place pour ce fichier", 507);
   const id = crypto.randomUUID();
+  const clean = path.basename(name).slice(0, 200);
+  // Under media/: a library video stays where it landed (no copy); a lifecycle rule on uploads/ would lose it.
+  const key = cfg ? `media/${id}${path.extname(clean).toLowerCase().replace(/[^.a-z0-9]/g, "") || ".mp4"}` : null;
   init()
-    .prepare("insert into uploads (id, name, size, received, created_at) values (?, ?, ?, 0, ?)")
-    .run(id, path.basename(name).slice(0, 200), Math.round(size), Date.now());
-  fs.writeFileSync(uploadPath(id), "");
-  return { id };
+    .prepare("insert into uploads (id, name, size, received, created_at, key) values (?, ?, ?, 0, ?, ?)")
+    .run(id, clean, Math.round(size), Date.now(), key);
+  if (!cfg || !key) {
+    fs.writeFileSync(uploadPath(id), "");
+    return { id };
+  }
+  return { id, put: presign(cfg, "PUT", key, DIRECT_PUT_HOURS * 3600) };
 }
 
 export class UploadError extends Error {
@@ -98,6 +117,7 @@ export function getUpload(id: string) {
 export function appendUpload(id: string, offset: number, chunk: Buffer) {
   const u = getUpload(id);
   if (!u) throw new UploadError("Envoi introuvable", 404);
+  if (u.key) throw new UploadError("Envoi direct : le fichier va au lien signé reçu, puis POST /api/uploads/:id", 409);
   if (offset !== u.received) throw new UploadError(`Morceau attendu à l'octet ${u.received}`, 409);
   if (chunk.length > CHUNK_MAX) throw new UploadError("Morceau trop gros (8 Mo maximum)", 413);
   if (u.received + chunk.length > u.size) throw new UploadError("Le fichier dépasse la taille annoncée", 400);
@@ -107,30 +127,82 @@ export function appendUpload(id: string, offset: number, chunk: Buffer) {
   return { received, complete: received === u.size };
 }
 
-/** Takes a finished upload: returns its temporary path and forgets it. */
+/** The sender says a direct upload is in the bucket: it counts once its size there is the one announced. */
+export async function completeDirectUpload(id: string) {
+  const u = getUpload(id);
+  if (!u) throw new UploadError("Envoi introuvable", 404);
+  if (!u.key) throw new UploadError("Cet envoi n'est pas un envoi direct", 409);
+  const cfg = storeConfig();
+  if (!cfg) throw new UploadError("Le stockage objet n'est plus configuré sur le serveur (variables S3_*)", 503);
+  const size = await objectSize(cfg, u.key).catch((e) => {
+    throw new UploadError((e as Error).message, 502);
+  });
+  if (size === undefined) throw new UploadError("Le fichier n'est pas dans le stockage objet", 409);
+  if (size !== u.size) throw new UploadError(`Taille différente dans le stockage objet (${size} au lieu de ${u.size} octets)`, 409);
+  init().prepare("update uploads set received = size where id = ?").run(id);
+  return { received: u.size, complete: true };
+}
+
+/**
+ * Brings a finished direct upload onto the server's disk, so that it is taken like any other (takeUpload): for what is
+ * kept on the disk (a version's preview, a photo). `keepVideo` leaves a video in the bucket: the library takes it from
+ * there (ingestStoredVideo). Does nothing for a chunked upload or an unknown id: takeUpload then says what is wrong.
+ */
+export async function materializeUpload(id: unknown, opts: { keepVideo?: boolean } = {}) {
+  if (typeof id !== "string") return;
+  const u = getUpload(id);
+  if (!u?.key || u.received !== u.size) return;
+  if (opts.keepVideo && /\.(mp4|mov|m4v)$/i.test(u.key)) return;
+  const cfg = storeConfig();
+  if (!cfg) throw new UploadError("Le stockage objet n'est plus configuré sur le serveur (variables S3_*)", 503);
+  if (freeDisk() - u.size < DISK_RESERVE) throw new UploadError("Le serveur n'a plus assez de place pour ce fichier", 507);
+  try {
+    await downloadTo(cfg, u.key, uploadPath(id));
+  } catch (e) {
+    fs.rmSync(uploadPath(id), { force: true });
+    throw new UploadError((e as Error).message, 502);
+  }
+  // Only if nobody took or dropped it meanwhile.
+  if (init().prepare("update uploads set key = null where id = ? and key = ?").run(id, u.key).changes) await deleteObject(cfg, u.key).catch(() => {});
+  else fs.rmSync(uploadPath(id), { force: true });
+}
+
+/**
+ * Takes a finished upload and forgets it: `file` is its temporary path on the disk, or, for a direct upload still in
+ * the bucket, `key` is its object (and `file` names nothing).
+ */
 export function takeUpload(id: string) {
   const u = getUpload(id);
   if (!u) throw new UploadError("Envoi introuvable", 404);
   if (u.received !== u.size) throw new UploadError("Envoi incomplet", 409);
   init().prepare("delete from uploads where id = ?").run(id);
-  return { file: uploadPath(id), name: u.name, size: u.size };
+  return { file: uploadPath(id), name: u.name, size: u.size, ...(u.key ? { key: u.key } : {}) };
+}
+
+/** Deletes the object of a direct upload nobody took. A failure is logged, never thrown. */
+function dropObject(key: string | null) {
+  const cfg = key ? storeConfig() : undefined;
+  if (cfg && key) void deleteObject(cfg, key).catch((e) => console.error("[stockage]", (e as Error).message));
 }
 
 /** Forgets an upload nobody will take (a video refused because its run is over): frees the disk now, not in 24 hours. */
 export function dropUpload(id: unknown) {
-  if (typeof id !== "string" || !getUpload(id)) return;
-  init().prepare("delete from uploads where id = ?").run(id);
-  fs.rmSync(uploadPath(id), { force: true });
+  const u = typeof id === "string" ? getUpload(id) : undefined;
+  if (!u) return;
+  init().prepare("delete from uploads where id = ?").run(u.id);
+  fs.rmSync(uploadPath(u.id), { force: true });
+  dropObject(u.key);
 }
 
 /** Unfinished or unused uploads are deleted after 24 hours. */
 function cleanUploads() {
   const old = init()
-    .prepare("select id from uploads where created_at < ?")
-    .all(Date.now() - 24 * 3600_000) as { id: string }[];
-  for (const { id } of old) {
+    .prepare("select id, key from uploads where created_at < ?")
+    .all(Date.now() - 24 * 3600_000) as { id: string; key: string | null }[];
+  for (const { id, key } of old) {
     fs.rmSync(uploadPath(id), { force: true });
     init().prepare("delete from uploads where id = ?").run(id);
+    dropObject(key);
   }
 }
 
@@ -179,16 +251,76 @@ export function addUploadedRush(uploadId: string, name?: string, duration?: numb
   return toRush(getRushRow(id)!);
 }
 
-export const rushFile = (r: RushRow) => (r.file ? path.join(dir("rushes"), path.basename(r.file)) : undefined);
+/** Path on the disk of a rush waiting for the Mac, or undefined (none, or in object storage: rushUrl). */
+export const rushFile = (r: RushRow) => (r.file && !isStored(r.file) ? path.join(dir("rushes"), path.basename(r.file)) : undefined);
+
+/** A short link that downloads a rush from object storage (METRI-68), or undefined for a rush on the disk. */
+export function rushUrl(r: RushRow, hours = 1) {
+  const cfg = storeConfig();
+  if (!cfg || !isStored(r.file)) return undefined;
+  return presign(cfg, "GET", keyOf(r.file), hours * 3600, { query: { "response-content-type": rushType(r.file) } });
+}
+
+/** A Studio take is a WebM (mimeOfFile knows only the library's formats). */
+const rushType = (file: string) => (/\.webm$/i.test(file) ? "video/webm" : (mimeOfFile(file) ?? "application/octet-stream"));
+
+/** Removes the file of a rush, from the disk or from object storage. */
+function removeRushFile(r: RushRow) {
+  const f = rushFile(r);
+  if (f) fs.rmSync(f, { force: true });
+  if (isStored(r.file)) dropObject(keyOf(r.file));
+}
 
 /** The Mac fetched the file: free the server. The rush stays listed until the Mac reports it in its folder. */
 export function releaseRushFile(id: string) {
   const r = getRushRow(id);
   if (!r) return false;
-  const f = rushFile(r);
-  if (f) fs.rmSync(f, { force: true });
+  removeRushFile(r);
   init().prepare("update rushes set file = null where id = ?").run(id);
   return true;
+}
+
+const rushOffload = globalThis as unknown as { __metricoveRushOffload?: boolean };
+
+/**
+ * Moves the rushes filmed in the Studio or sent from the phone to object storage (METRI-68), `max` at a time, the
+ * oldest first, as offloadMedia does for the library: the row points to the object once it is sent and its size
+ * checked, then the disk copy goes. The Mac then downloads it from the bucket. Does nothing without object storage.
+ */
+export async function offloadRushes(max = 3) {
+  const cfg = storeConfig();
+  if (!cfg || rushOffload.__metricoveRushOffload) return 0;
+  rushOffload.__metricoveRushOffload = true;
+  let moved = 0;
+  try {
+    const rows = init()
+      .prepare(`select * from rushes where file is not null and file not like '${STORED}%' order by created_at limit ?`)
+      .all(max) as RushRow[];
+    for (const r of rows) {
+      const local = rushFile(r);
+      let size = 0;
+      try {
+        size = local ? fs.statSync(local).size : 0;
+      } catch {}
+      if (!local || !size || !r.file) continue;
+      const key = `rushes/${path.basename(r.file)}`;
+      try {
+        await putFile(cfg, key, local, rushType(r.file));
+        if ((await objectSize(cfg, key)) !== size) throw new Error("taille différente après l'envoi");
+      } catch (e) {
+        console.error(`[stockage] rush ${r.file} reste sur le disque : ${(e as Error).message}`);
+        continue;
+      }
+      // Only if the rush still has this file (the Mac may have taken it, or it was deleted, meanwhile).
+      if (init().prepare("update rushes set file = ? where id = ? and file = ?").run(`${STORED}${key}`, r.id, r.file).changes) {
+        fs.rmSync(local, { force: true });
+        moved++;
+      } else dropObject(key);
+    }
+  } finally {
+    rushOffload.__metricoveRushOffload = false;
+  }
+  return moved;
 }
 
 type ScanItem = { path: string; name?: string; size?: number; duration?: number; mtime?: string; thumb?: string; from?: string };
@@ -217,8 +349,7 @@ export function scanRushes(items: ScanItem[]) {
         conn.prepare("update rushes set name=@name, size=@size, duration=@duration, thumb=coalesce(@thumb, thumb) where id=@id").run({ ...fields, id: prev.id });
       } else if (from) {
         // A Studio take now stored on the Mac: same id, so jobs keep pointing to it.
-        const f = rushFile(from);
-        if (f) fs.rmSync(f, { force: true });
+        removeRushFile(from);
         conn
           .prepare("update rushes set origin='mac', name=@name, size=@size, duration=coalesce(@duration, duration), path=@path, thumb=coalesce(@thumb, thumb), file=null where id=@id")
           .run({ ...fields, id: from.id });
@@ -238,8 +369,7 @@ export function scanRushes(items: ScanItem[]) {
 export function deleteRush(id: string) {
   const r = getRushRow(id);
   if (!r) return false;
-  const f = rushFile(r);
-  if (f) fs.rmSync(f, { force: true });
+  removeRushFile(r);
   init().prepare("delete from rushes where id = ?").run(id);
   return true;
 }

@@ -6,7 +6,8 @@ import { postProblems } from "@/lib/formats";
 import type { Media, MediaSource, Network, Post, PostFormat, YouTubeOptions } from "@/lib/types";
 import { DATA_DIR, insertMedia, listAccounts, savePost } from "./db";
 import { IMAGE_EXT, probeImage } from "./image";
-import { aspectOf, probeMp4 } from "./mp4";
+import { aspectOf, probeMp4, probeMp4At, type VideoInfo } from "./mp4";
+import { objectSize, readRange, STORED, storeConfig } from "./object-store";
 
 export const VIDEO_EXT = new Set([".mp4", ".mov", ".m4v"]);
 export { IMAGE_EXT };
@@ -107,8 +108,22 @@ export function ingestVideo(file: string, originalName: string, meta: VideoMeta 
   fs.mkdirSync(mediaDir(), { recursive: true });
   const stored = `${id}${ext}`;
   moveFile(file, path.join(mediaDir(), stored));
+  return addVideo(id, stored, probeMp4(path.join(mediaDir(), stored)), originalName, meta);
+}
 
-  const info = probeMp4(path.join(mediaDir(), stored));
+/**
+ * A video the worker sent straight to object storage (METRI-68): it stays there, under `key`. Its size and frame are
+ * read from the bucket (the MP4 header only, by range), never by downloading it.
+ */
+export async function ingestStoredVideo(key: string, originalName: string, meta: VideoMeta = {}): Promise<{ media: Media; post?: Post }> {
+  const cfg = storeConfig();
+  if (!cfg) throw new MediaError("Le stockage objet n'est plus configuré sur le serveur (variables S3_*)", 503);
+  const size = (await objectSize(cfg, key)) ?? 0;
+  const info = size ? await probeMp4At((pos, len) => readRange(cfg, key, pos, len), size) : null;
+  return addVideo(crypto.randomUUID(), `${STORED}${key}`, info, originalName, meta);
+}
+
+function addVideo(id: string, stored: string, info: VideoInfo | null, originalName: string, meta: VideoMeta) {
   const hue = Math.floor(Math.random() * 360);
   const media: Media = {
     id,

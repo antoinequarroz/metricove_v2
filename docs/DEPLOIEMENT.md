@@ -105,6 +105,8 @@ tout seul à l'ancienne image et remet la base sauvegardée quelques secondes pl
 | `deployer.sh rollback` | site : retour à l'image d'avant (la base reste telle quelle) |
 | `deployer.sh rollback site --avec-base` | idem, et remet la base sauvegardée avant le dernier déploiement |
 | `deployer.sh rollback worker` | worker : retour à l'image d'avant |
+| `deployer.sh redemarrer worker` | recrée le worker avec la même image, pour qu'il relise `~/metricove-worker.env` |
+| `deployer.sh redemarrer site` | idem pour le site (relit `.env`), base sauvegardée avant |
 | `deployer.sh etat` | images en service, image précédente, derniers déploiements |
 
 Journal : `~/.metricove-deploiements.log`. Un seul déploiement à la fois (verrou `flock`).
@@ -150,6 +152,9 @@ Ce qui se passe ensuite :
 - La page, le Mac et les réseaux (treg) téléchargent alors directement depuis le bucket, par des liens signés qui expirent (1 h pour la page, 24 h pour les réseaux). Les vidéos ne passent plus par le VPS.
 - Si un envoi échoue, le fichier reste sur le disque et sert depuis là. Il repart au passage suivant.
 - Supprimer un média de la bibliothèque le supprime aussi du bucket.
+- Les **rushes** filmés dans le Studio ou envoyés du téléphone y partent aussi en attendant le Mac, qui les télécharge depuis le bucket. Il les supprime du bucket une fois rangés.
+- Le **worker** (0.30.0 et plus, cloud ou Mac) envoie ses vidéos directement au bucket, par un lien signé : elles ne passent plus par le disque du VPS. Une vidéo de la bibliothèque y reste telle quelle. Un aperçu de version est ramené sur le serveur. Si l'envoi direct échoue, le worker repasse par le serveur, comme avant.
+- Le bucket doit accepter les envois du worker : rien à régler de plus chez Infomaniak, Exoscale ou R2 (pas de CORS, ce n'est pas le navigateur qui envoie).
 - Ne retire pas les variables S3_* une fois des fichiers envoyés : le serveur ne saurait plus les lire.
 
 ## Machines de rendu (METRI-69)
@@ -159,7 +164,7 @@ Chaque machine qui fait les vidéos (le worker cloud du VPS, un Mac) a son propr
 1. Dans Réglages, crée un jeton « cloud » et copie la ligne affichée (une seule fois).
 2. Sur le VPS, `~/metricove-worker.env` ne contient plus que cette ligne : `METRICOVE_API_TOKEN=mcw_…`.
 3. Dans la même section, enregistre la connexion de Claude (le jeton de `claude setup-token`, ou une clé API). Tape-la toi-même dans la page. Elle est chiffrée (AES-256-GCM) et part seulement avec les tâches qui appellent Claude, vers une machine cloud. Le worker la garde en mémoire pour cette tâche, jamais sur son disque ni dans ses journaux.
-4. Redémarre le worker (`deployer.sh worker`).
+4. Redémarre le worker : `deployer.sh redemarrer worker` (`deployer.sh worker` ne le recrée que si son image a changé).
 
 La clé de chiffrement est `METRICOVE_SECRETS_KEY` dans le `.env` du site si tu la fixes (`openssl rand -hex 32`), sinon `DATA_DIR/secrets.key`, créé au premier usage et sauvegardé avec le volume. Si elle change, retape la connexion de Claude. L'ancien `API_TOKEN` et les variables Claude dans `~/metricove-worker.env` marchent toujours.
 

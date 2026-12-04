@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAllowed } from "@/server/request-auth";
-import { appendUpload, getUpload, UploadError } from "@/server/montage";
+import { appendUpload, completeDirectUpload, getUpload, UploadError } from "@/server/montage";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -20,6 +20,16 @@ export async function PUT(req: Request, { params }: Ctx) {
   try {
     const chunk = Buffer.from(await req.arrayBuffer());
     return NextResponse.json(appendUpload(id, offset, chunk));
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: e instanceof UploadError ? e.status : 500 });
+  }
+}
+
+/** A direct upload (METRI-68) is in the bucket: checks its size there and makes it ready to be taken. */
+export async function POST(req: Request, { params }: Ctx) {
+  if (!(await isAllowed(req))) return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
+  try {
+    return NextResponse.json(await completeDirectUpload((await params).id));
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: e instanceof UploadError ? e.status : 500 });
   }
