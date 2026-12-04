@@ -9,11 +9,12 @@ import { cleanLook, starterProfile } from "@/lib/profiles";
 import { captionsOf, profileOf, styleIdOf, voiceOf } from "@/server/profiles";
 import { DEFAULT_STYLE } from "@/lib/profiles";
 import { atLeast } from "@/lib/worker-version";
-import { MAX_FOCUS, MAX_PLAN_ITEMS, MAX_SOURCE_TEXT, MAX_SOURCES, PLAN_DAYS, PLAN_FORMATS, type PlanFormat, type SourceFile } from "@/lib/strategy";
+import { cleanMonthPlan, MAX_FOCUS, MAX_MONTH_ASK, MAX_PLAN_ITEMS, MAX_SOURCE_TEXT, MAX_SOURCES, MONTH_WORKER, monthPlanLines, PLAN_DAYS, PLAN_FORMATS, type PlanFormat, type SourceFile } from "@/lib/strategy";
 import { sourceFile } from "@/server/sources";
 import { listNotes } from "@/server/review-notes";
 import { budgetBlock } from "@/server/costs";
 import { planChanges } from "@/server/learnings";
+import { isMonth, monthPlanOf, networkActivity, nextMonth, projectNetworks, thisMonth } from "@/server/month-plan";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +59,10 @@ type Body = {
   script?: string;
   /** kind "plan": the changes from the statistics Antoine kept (METRI-78), by key. */
   results?: unknown;
+  /** kind "plan", mode "month" (METRI-75): the month, the plan shown before and what to change in it. */
+  month?: unknown;
+  previous?: unknown;
+  ask?: unknown;
   // kind "caption"
   accountIds?: string[];
   draft?: string;
@@ -113,6 +118,7 @@ export async function POST(req: Request) {
   if (b.kind === "motion" && b.mode === "video") return videoJob(b);
   if (b.kind === "motion") return motionJob(b);
   if (b.kind === "brand") return brandJob(b);
+  if (b.kind === "plan" && b.mode === "month") return monthJob(b);
   if (b.kind === "plan") return planJob(b);
   if (b.kind === "asset") return assetJob(b);
   if (b.kind === "style") return styleJob(b);
@@ -517,6 +523,52 @@ function styleJob(b: Body) {
   return created(job);
 }
 
+/**
+ * Asks the Mac for the plan of a month (METRI-75): 3 to 5 themes, posts per week and the format advised for each network,
+ * from the strategy, the statistics and what the networks did. `ask` + `previous`: Antoine adjusts a plan shown, Claude
+ * makes it again.
+ */
+function monthJob(b: Body) {
+  const project = listProjects().find((p) => p.id === b.projectId);
+  if (!project) return NextResponse.json({ error: "Choisis le projet" }, { status: 400 });
+  const profile = profileOf(project);
+  if (!profile.strategy.trim()) return NextResponse.json({ error: "Ajoute d'abord la stratégie digitale du projet" }, { status: 400 });
+  const networks = projectNetworks(project.id);
+  if (!networks.length) return NextResponse.json({ error: "Le projet n'a aucun compte" }, { status: 400 });
+  const month = isMonth(b.month) && b.month >= thisMonth() ? b.month : nextMonth();
+  const previous = b.previous !== undefined ? cleanMonthPlan(b.previous, networks) : undefined;
+  const ask = typeof b.ask === "string" ? b.ask.replace(/\s+/g, " ").trim().slice(0, MAX_MONTH_ASK) : "";
+  const voice = voiceOf(project.id);
+  if (voice) delete voice.strategy;
+  const now = new Date().toISOString();
+  const job: MontageJob = {
+    id: crypto.randomUUID(),
+    kind: "plan",
+    title: `Plan du mois : ${project.name}`.slice(0, 120),
+    projectId: project.id,
+    voice,
+    status: "queued",
+    action: "month",
+    minWorker: MONTH_WORKER,
+    brief: { format: "4:5" },
+    month: {
+      project: project.name,
+      month,
+      networks,
+      strategy: profile.strategy.trim(),
+      results: planChanges(project.id).map((c) => c.prompt),
+      activity: networkActivity(project.id),
+      ...(previous && typeof previous !== "string" ? { previous } : {}),
+      ...(ask ? { ask } : {}),
+    },
+    rushIds: [],
+    versions: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  return created(job);
+}
+
 /** Asks the Mac for posts to plan over a period, from the digital strategy of the project. */
 function planJob(b: Body) {
   const project = listProjects().find((p) => p.id === b.projectId);
@@ -546,6 +598,8 @@ function planJob(b: Body) {
   // What the statistics say (METRI-78), only the changes kept on the page; worked out again here, never taken from the page.
   const kept = Array.isArray(b.results) ? (b.results as unknown[]).filter((k): k is string => typeof k === "string") : [];
   const changes = kept.length ? planChanges(project.id).filter((c) => kept.includes(c.key)) : [];
+  // The accepted plan of the month the period starts in (METRI-75): its themes and rhythm guide the posts.
+  const month = monthPlanOf(project.id, from.slice(0, 7));
   const voice = voiceOf(project.id);
   if (voice) delete voice.strategy;
   const now = new Date().toISOString();
@@ -567,7 +621,12 @@ function planJob(b: Body) {
       networks,
       accounts: accounts.map((a) => ({ network: a.network, handle: a.handle })),
       ...(focus ? { focus } : {}),
-      ...(changes.length ? { results: changes.map((c) => c.prompt), adjusted: changes.map((c) => c.text) } : {}),
+      ...(changes.length || month
+        ? {
+            results: [...(month ? monthPlanLines(month) : []), ...changes.map((c) => c.prompt)],
+            adjusted: [...(month ? ["Suit le plan du mois"] : []), ...changes.map((c) => c.text)],
+          }
+        : {}),
       strategy: profile.strategy.trim(),
       taken,
     },

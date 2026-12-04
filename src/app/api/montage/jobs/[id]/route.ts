@@ -13,7 +13,7 @@ import { applyCaptionRevision, failCaptionRevision, failRemake, remakeWritten } 
 import { cleanEdl, cleanMarks, cleanReel, deleteJob, dropPreviews, EMPTY_EDL, getJob, addVersion, handToMac, pageJob, previewPath, queue, release, reportRun, restoreReel, saveJob, staleWrite, touchJob, touchWorker, workerKind, workerStatus } from "@/server/montage";
 import fs from "node:fs";
 import { atLeast } from "@/lib/worker-version";
-import { cleanCharteResult, cleanPlanResult, cleanStrategyResult } from "@/lib/strategy";
+import { cleanCharteResult, cleanMonthPlan, cleanPlanResult, cleanStrategyResult } from "@/lib/strategy";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -76,6 +76,8 @@ type Body = {
   post?: { caption?: unknown; slides?: unknown };
   brand?: unknown;
   plan?: unknown;
+  /** kind "plan", action "month": the plan of the month written by Claude (METRI-75). */
+  month?: unknown;
   asset?: { result?: unknown };
   /** From the worker at the end of each run (worker 0.25.0): what it cost (METRI-70). */
   usage?: unknown;
@@ -352,6 +354,12 @@ export async function PATCH(req: Request, { params }: Ctx) {
       addRefImage(project, Buffer.from(raw, "base64"), `Image clé ${i + 1}`, made.id);
     }
     t.result = { styleId: made.id, notes, summary: line(b.style?.summary, 1200) || undefined, ...(accent ? { accent } : {}), ...(video?.font ? { font: video.font } : {}) };
+    return NextResponse.json({ job: pageJob(release(job, "done")) });
+  }
+  if (b.status === "done" && job.kind === "plan" && job.month) {
+    const result = cleanMonthPlan(b.month, job.month.networks);
+    if (typeof result === "string") return NextResponse.json({ error: result }, { status: 400 });
+    job.month.result = result;
     return NextResponse.json({ job: pageJob(release(job, "done")) });
   }
   if (b.status === "done" && job.kind === "plan" && job.plan) {
