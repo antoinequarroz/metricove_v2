@@ -34,6 +34,8 @@ type State = {
   integrations: AppState["integrations"];
   /** State of the connection of Claude (METRI-24), for the bottom of the sidebar. */
   ai: NonNullable<AppState["ai"]>;
+  /** The space shown (METRI-72). */
+  space: NonNullable<AppState["space"]>;
   view: CalendarView;
   cursor: string;
   hiddenAccounts: string[];
@@ -94,6 +96,7 @@ export const useStore = create<State>()(
       publisher: { name: "demo", label: "Mode démo", ready: true },
       integrations: { hermes: false, inbox: false },
       ai: { state: "unknown", label: "Pas encore utilisé" },
+      space: { id: "main", name: "", owner: true, viewing: false },
       view: "month",
       cursor: new Date().toISOString(),
       hiddenAccounts: [],

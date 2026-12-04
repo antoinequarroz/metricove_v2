@@ -85,6 +85,7 @@ export function AppShell({ children, suite = [] }: { children: React.ReactNode; 
       <main className="flex min-w-0 flex-1 flex-col p-2 pl-0 max-md:p-0">
         <MobileBar suite={suite} />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-surface/70 shadow-card backdrop-blur-xl max-md:rounded-none max-md:border-0">
+          {ready && <SpaceBanner />}
           {ready && <FailureBanner />}
           {error && !useStore.getState().loaded ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
@@ -263,6 +264,35 @@ function Sidebar({ suite }: { suite: SuiteApp[] }) {
 }
 
 /** Posts that failed for good (no automatic retry left): a red line on every page until they are dealt with. */
+/** Antoine looking at a client's space (METRI-72): always said, with the way back. */
+function SpaceBanner() {
+  const space = useStore((s) => s.space);
+  const [leaving, setLeaving] = useState(false);
+  if (!space.viewing) return null;
+  const back = async () => {
+    setLeaving(true);
+    try {
+      const res = await fetch("/api/settings/view", { method: "DELETE" });
+      if (!res.ok) throw new Error(`Erreur ${res.status}`);
+      window.location.assign("/settings#clients");
+    } catch (e) {
+      setLeaving(false);
+      toast.error("Pas revenu", { description: (e as Error).message });
+    }
+  };
+  return (
+    <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-accent/25 bg-accent-soft px-5 py-2 text-[13px] max-md:px-4">
+      <span className="size-2 shrink-0 rounded-full bg-accent" />
+      <p className="min-w-0 flex-1 truncate">
+        Tu regardes l&apos;espace de <span className="font-medium">{space.name || space.id}</span>. Ce que tu crées ici va dans son espace.
+      </p>
+      <button className="press rounded-md bg-accent px-2.5 py-1 font-medium text-accent-ink hover:brightness-110 disabled:opacity-50" disabled={leaving} onClick={back}>
+        Revenir à mon espace
+      </button>
+    </div>
+  );
+}
+
 function FailureBanner() {
   const posts = useStore((s) => s.posts);
   const openComposer = useStore((s) => s.openComposer);

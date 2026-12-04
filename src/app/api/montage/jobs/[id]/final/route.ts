@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { ingestStoredVideo, ingestVideo, MediaError } from "@/server/media";
-import { dropPreviews, getJob, materializeUpload, pageJob, release, takeUpload, UploadError } from "@/server/montage";
+import { inJobSpace, dropPreviews, getJob, materializeUpload, pageJob, release, takeUpload, UploadError } from "@/server/montage";
 
 /** The worker sends the final video: { upload, title?, notes? }. It goes into the library. */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -14,7 +14,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const up = takeUpload(b.upload);
     const name = up.name.endsWith(".mp4") ? up.name : `${up.name}.mp4`;
     const meta = { title: b.title || job.title, source: "claude-code" } as const;
-    const { media } = up.key ? await ingestStoredVideo(up.key, name, meta) : ingestVideo(up.file, name, meta);
+    const { media } = await inJobSpace(job, () => (up.key ? ingestStoredVideo(up.key, name, meta) : ingestVideo(up.file, name, meta)));
     job.mediaId = media.id;
     if (typeof b.notes === "string" && b.notes.trim()) job.notes = b.notes.trim().slice(0, 1000);
     dropPreviews(job.id);

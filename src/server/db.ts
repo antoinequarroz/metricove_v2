@@ -7,6 +7,7 @@ import { mimeOfFile } from "@/lib/formats";
 import type { Account, AccountStats, Media, Post, PostStat, Project } from "@/lib/types";
 import { diffPost, type PostEvent } from "@/lib/post-history";
 import { currentSpace, MAIN_SPACE } from "./space";
+import { writeMembers } from "./space-members";
 
 export const DATA_DIR = path.resolve(process.env.DATA_DIR ?? "./data");
 
@@ -162,6 +163,8 @@ export function db() {
     if (!has) conn.exec(`alter table ${t} add column space_id text not null default '${MAIN_SPACE}'`);
   }
   conn.exec("create index if not exists posts_space on posts (space_id, scheduled_at)");
+  // The middleware's copy of who may enter which space, in step with the table from the start.
+  writeMembers(conn.prepare("select email, space_id as spaceId from space_members").all() as { email: string; spaceId: string }[]);
   globalForDb.__metricoveDb = conn;
   maybeSeed(conn);
   return conn;
@@ -211,6 +214,22 @@ function writeSpace(table: "accounts" | "media" | "posts" | "projects", id: stri
   return row?.space_id ?? space ?? MAIN_SPACE;
 }
 
+/** The space of a project; Antoine's for none or an unknown one (jobs without a project are his). */
+export function spaceOfProject(id?: string): string {
+  if (!id) return MAIN_SPACE;
+  const row = db().prepare("select space_id from projects where id = ?").get(id) as { space_id: string } | undefined;
+  return row?.space_id ?? MAIN_SPACE;
+}
+
+/** The space of accounts (the first one known), for a post the scheduler creates outside any request. */
+function spaceOfAccounts(ids: string[]): string | undefined {
+  for (const id of ids) {
+    const row = db().prepare("select space_id from accounts where id = ?").get(id) as { space_id: string } | undefined;
+    if (row) return row.space_id;
+  }
+  return undefined;
+}
+
 export type Space = { id: string; name: string; createdAt: string };
 export type SpaceMember = { email: string; spaceId: string; name?: string; role: string; createdAt: string };
 
@@ -230,10 +249,25 @@ export function memberOf(email: string): SpaceMember | undefined {
   return db().prepare("select email, space_id as spaceId, name, role, created_at as createdAt from space_members where email = ?").get(email.trim().toLowerCase()) as SpaceMember | undefined;
 }
 
+export function listMembers(spaceId?: string): SpaceMember[] {
+  const sql = "select email, space_id as spaceId, name, role, created_at as createdAt from space_members";
+  return (spaceId ? db().prepare(`${sql} where space_id = ? order by created_at`).all(spaceId) : db().prepare(`${sql} order by created_at`).all()) as SpaceMember[];
+}
+
+export function removeMember(email: string) {
+  db().prepare("delete from space_members where email = ?").run(email.trim().toLowerCase());
+  writeMembers(listMembers());
+}
+
+export function renameSpace(id: string, name: string) {
+  db().prepare("update spaces set name = ? where id = ?").run(name.trim().slice(0, 80) || "Espace", id);
+}
+
 export function addMember(email: string, spaceId: string, name?: string, role = "owner") {
   db()
     .prepare("insert into space_members (email, space_id, name, role, created_at) values (?, ?, ?, ?, ?) on conflict(email) do update set space_id = excluded.space_id, name = excluded.name, role = excluded.role")
     .run(email.trim().toLowerCase(), spaceId, name ?? null, role, new Date().toISOString());
+  writeMembers(listMembers());
 }
 
 /* ---------- Accounts ---------- */
@@ -444,7 +478,9 @@ export function getPost(id: string): Post | undefined {
 
 export function savePost(p: Post) {
   const conn = db();
-  const spaceId = writeSpace("posts", p.id);
+  const known = !!db().prepare("select 1 from posts where id = ?").get(p.id);
+  // A new post made outside a request (Monday ideas, imports) goes to the space of its accounts.
+  const spaceId = !known && !currentSpace() ? (spaceOfAccounts(p.accountIds) ?? MAIN_SPACE) : writeSpace("posts", p.id);
   // The history is written with the post, from what changed since the saved version.
   const before = conn.prepare("select * from posts where id = ?").get(p.id) as PostRow | undefined;
   const events = diffPost(before && toPost(before), p);

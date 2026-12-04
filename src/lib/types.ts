@@ -162,6 +162,8 @@ export type AppState = {
   integrations: { hermes: boolean; inbox: boolean };
   /** State of Claude's connection, as the last jobs showed it (METRI-24). */
   ai?: { state: "ok" | "auth" | "limit" | "unknown"; label: string };
+  /** The space shown (METRI-72): Antoine (owner), possibly looking at a client's space, or a client in theirs. */
+  space?: { id: string; name: string; owner: boolean; viewing: boolean };
 };
 
 /** Numbers read from a network for one account. Missing values mean the network does not give them. */
