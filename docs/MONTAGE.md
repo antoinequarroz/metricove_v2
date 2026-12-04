@@ -902,7 +902,7 @@ Une transition dure un temps de la grille ; celle de la première scène est ign
 
 ## Worker cloud (METRI-66)
 
-`POST /api/montage/worker/cloud { version, speed? }` avec l'en-tête `X-Metricove-Worker: cloud` : même réponse que `worker/claim`, mais seulement pour les reels vidéo que le cloud peut faire (ni rush, ni musique du dossier du Mac). Le Mac les lui laisse tant qu'il est là, 10 min au plus, et les reprend après deux essais sans fin, ou dès que le cloud signale un échec (une seule reprise : un échec sur le Mac reste définitif). `rushes/scan` répond 403 à cet en-tête. `GET /api/montage` donne `worker.cloud`. Règles : `claimJob` et `cloudable` (src/server/montage.ts), essai : `worker/montage/test/cloud-queue.mjs`, image : `worker/montage/docker/README.md`.
+`POST /api/montage/worker/cloud { version, speed? }` avec l'en-tête `X-Metricove-Worker: cloud` : même réponse que `worker/claim`, mais seulement pour ce que le cloud peut faire : les reels vidéo sans musique du dossier du Mac. Pour un worker cloud ≥ 0.31.0 (METRI-71), il y a aussi les carrousels (`post`) et les face cam dont tous les rushes ont été envoyés à Metricove, sans B-roll ni musique des dossiers du Mac. Le cloud emprunte ces rushes le temps de la tâche, sans les déclarer ni les libérer (voir `docs/ESSAI-CLOUD.md`). Le Mac les lui laisse tant qu'il est là, 10 min au plus, et les reprend après deux essais sans fin, ou dès que le cloud signale un échec (une seule reprise : un échec sur le Mac reste définitif). `rushes/scan` répond 403 à cet en-tête. `GET /api/montage` donne `worker.cloud`. Règles : `claimJob` et `cloudable` (src/server/montage.ts), essai : `worker/montage/test/cloud-queue.mjs`, image : `worker/montage/docker/README.md`.
 
 ## État de la connexion de Claude (METRI-24)
 

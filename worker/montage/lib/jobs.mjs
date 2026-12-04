@@ -250,7 +250,8 @@ async function handleJob(api, cfg, { job, action, rushes = [], media }) {
     assertSpace(cfg);
     const theme = await withFont(cfg, themeFor(cfg, job));
     await step("Récupération des rushes…", 0.02);
-    const rushPaths = await localRushes(api, cfg, rushes.filter((r) => job.rushIds.includes(r.id)));
+    // Dans le cloud (METRI-71), les rushes sont empruntés le temps de la tâche : dans son dossier, retirés à la fin.
+    const rushPaths = await localRushes(api, cfg, rushes.filter((r) => job.rushIds.includes(r.id)), api.cloud ? { into: join(dir, "rushes") } : {});
 
     if (action === "propose") {
       const cands = [];
@@ -437,6 +438,8 @@ async function handleJob(api, cfg, { job, action, rushes = [], media }) {
     clearInterval(beat);
     // Le dossier d'un passage vidéo qui n'a pas atteint handleVideo (disque plein…) ; handleVideo retire le sien lui-même.
     if (video) { live.delete(dir); rmSync(dir, { recursive: true, force: true }); }
+    // Les rushes empruntés par le cloud (METRI-71) : le serveur garde les siens, la machine n'en garde aucun.
+    if (api.cloud && !video) rmSync(join(dir, "rushes"), { recursive: true, force: true });
   }
 }
 

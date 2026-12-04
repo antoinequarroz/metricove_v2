@@ -12,7 +12,7 @@ const req = async (method, path, json, cloud) => {
   return { status: r.status, body: t ? JSON.parse(t) : null };
 };
 const mac = (x = {}) => req("POST", "/api/montage/worker/claim", { worker: "mac", version: V, ...x });
-const cloud = () => req("POST", "/api/montage/worker/cloud", { version: V }, true);
+const cloud = (version = V) => req("POST", "/api/montage/worker/cloud", { version }, true);
 const state = async () => (await req("GET", "/api/montage")).body;
 const ask = async (x = {}) => { const r = await req("POST", "/api/montage/jobs", { kind: "motion", mode: "video", request: "Un reel d'essai sur les livres d'hiver", ...x }); assert.ok(r.status < 300, JSON.stringify(r.body)); return r.body.job.id; };
 const patchRow = (id, fn) => { const j = JSON.parse(db.prepare("select data from montage_jobs where id=?").get(id).data); const c = fn(j); db.prepare("update montage_jobs set data=?" + (c === undefined ? "" : ", claimed_at=?") + " where id=?").run(...[JSON.stringify(j), ...(c === undefined ? [] : [c]), id]); };
@@ -73,4 +73,27 @@ await req("POST", "/api/montage/rushes/scan", { rushes: [{ path: "/Users/x/a.mp4
 assert.equal((await req("POST", "/api/montage/rushes/scan", { rushes: [] }, true)).status, 403);
 assert.equal((await state()).rushes.length, 1); ok("rushes du Mac intacts");
 assert.equal((await req("POST", "/api/montage/worker/cloud", { version: V })).status, 400); ok("adresse du cloud refusée sans l'en-tête");
+// 9. Carrousels et face cam (METRI-71) : seulement pour un cloud ≥ 0.31.0, et un face cam dont les rushes sont sur le serveur.
+const NEW = "0.31.0";
+const rush = (id, origin) => db.prepare("insert into rushes (id, name, origin, size, duration, path, file, created_at) values (?, ?, ?, 1000, 12, ?, ?, ?)").run(id, `${id}.mp4`, origin, origin === "mac" ? `/Users/x/${id}.mp4` : null, origin === "upload" ? `${id}.mp4` : null, new Date().toISOString());
+const post = async () => { const r = await req("POST", "/api/montage/jobs", { kind: "post", idea: "Trois livres pour l'hiver", slides: 3 }); assert.ok(r.status < 300, JSON.stringify(r.body)); return r.body.job.id; };
+const facecam = async (rushId) => { const r = await req("POST", "/api/montage/jobs", { kind: "montage", rushIds: [rushId], brief: { format: "9:16" } }); assert.ok(r.status < 300, JSON.stringify(r.body)); return r.body.job.id; };
+await mac({ tracks: [] });
+id = await post();
+assert.equal((await cloud()).status, 204); ok("carrousel : un cloud d'avant 0.31.0 ne le prend pas");
+c = await cloud(NEW); assert.equal(c.body.job.id, id); assert.equal(c.body.job.run.on, "cloud"); ok("carrousel : le cloud 0.31.0 le prend");
+f = await req("PATCH", `/api/montage/jobs/${id}`, { status: "failed", error: "Claude a refusé" }, true);
+assert.equal(f.body.job.status, "queued"); assert.equal((await cloud(NEW)).status, 204);
+assert.equal((await mac()).body.job.id, id); ok("carrousel en échec dans le cloud : le Mac le reprend"); drop(id);
+rush("rush-envoye", "upload"); rush("rush-du-mac", "mac");
+id = await facecam("rush-envoye");
+assert.equal((await cloud()).status, 204);
+c = await cloud(NEW); assert.equal(c.body.job.id, id);
+assert.equal(c.body.rushes[0].url, "/api/montage/rushes/rush-envoye/file"); ok("face cam au rush envoyé : le cloud 0.31.0 le prend, avec l'adresse du rush");
+assert.equal((await req("DELETE", "/api/montage/rushes/rush-envoye/file", undefined, true)).status, 403); ok("le cloud ne libère jamais le rush du serveur"); drop(id);
+id = await facecam("rush-du-mac");
+assert.equal((await cloud(NEW)).status, 204); assert.equal((await mac()).body.job.id, id); drop(id); ok("face cam au rush du dossier du Mac : Mac seulement");
+id = await facecam("rush-envoye");
+patchRow(id, (j) => { j.versions = [{ n: 1, preview: true, by: "claude", edl: { segments: [], broll: [{ source: "mine", ref: "plage.mp4" }] } }]; });
+assert.equal((await cloud(NEW)).status, 204); assert.equal((await mac()).body.job.id, id); drop(id); ok("face cam avec du B-roll du dossier du Mac : Mac seulement");
 console.log(`${n} vérifications réussies`);
