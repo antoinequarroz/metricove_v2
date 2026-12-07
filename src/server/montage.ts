@@ -454,15 +454,33 @@ const CLOUD_HEAD_START = 10 * 60_000;
 /** Cloud claims of one request before it is left to the Mac (a render that keeps killing the container). */
 const CLOUD_TRIES = 2;
 
+/** Cloud workers from this version also make carrousels and face-cam edits (METRI-71): older ones only video reels. */
+export const CLOUD_MORE_WORKER = "0.31.0";
+
 /**
- * Can the cloud worker make it? Only a continuous video reel: it needs neither a rush nor a file of the Mac. A music
- * picked in the Mac's folder stays with the Mac (an empty folder has nothing to pick).
+ * Can the cloud worker make it? A continuous video reel: it needs neither a rush nor a file of the Mac. A music
+ * picked in the Mac's folder stays with the Mac (an empty folder has nothing to pick). From CLOUD_MORE_WORKER on
+ * (`version`: the cloud worker's, the last one seen when left out), also a carrousel (`post`: Claude only) and a
+ * face-cam edit whose rushes were all sent to Metricove (none only in the Mac's folder), with neither B-roll nor
+ * music of the Mac's folders.
  */
-export function cloudable(job: MontageJob): boolean {
-  if (!isVideoJob(job) || job.rushIds.length || (job.cloudTries ?? 0) >= CLOUD_TRIES) return false;
+export function cloudable(job: MontageJob, version: string | undefined = cloudStatus().version): boolean {
+  if ((job.cloudTries ?? 0) >= CLOUD_TRIES) return false;
   const macMusic = !!readWorker()?.tracks?.length;
-  const free = (m: { music?: boolean; track?: string } | undefined) => !m || m.music === false || m.track === "gen" || !!m.track?.startsWith("lib:") || (!m.track && !macMusic);
-  return free(job.motion) && job.versions.every((v) => free(v.reel));
+  if (isVideoJob(job)) {
+    if (job.rushIds.length) return false;
+    const free = (m: { music?: boolean; track?: string } | undefined) => !m || m.music === false || m.track === "gen" || !!m.track?.startsWith("lib:") || (!m.track && !macMusic);
+    return free(job.motion) && job.versions.every((v) => free(v.reel));
+  }
+  if (!atLeast(version, CLOUD_MORE_WORKER)) return false;
+  if (job.kind === "post") return job.action === "post";
+  if (job.kind !== "montage" || !job.rushIds.length) return false;
+  const rushes = new Map(listRushes().map((r) => [r.id, r]));
+  if (!job.rushIds.every((id) => rushes.get(id)?.origin === "upload")) return false;
+  return job.versions.every((v) => {
+    const music = v.edl.audio?.music;
+    return !v.edl.broll?.some((b) => b.source === "mine") && !(music?.on && (music.track || macMusic));
+  });
 }
 
 /**
@@ -484,7 +502,7 @@ export function claimJob(version?: string, kind: WorkerKind = "mac"): MontageJob
     if (row.claimed_at !== null && row.claimed_at >= now - CLAIM_STALE && !fastBeat(job)) continue;
     // A video job also needs today's VIDEO_WORKER: one asked before a version bump keeps an older minWorker.
     if (!atLeast(version, job.minWorker) || (isVideoJob(job) && !atLeast(version, VIDEO_WORKER))) continue;
-    if (kind === "cloud" ? !cloudable(job) : cloudThere && now - Date.parse(job.updatedAt) < CLOUD_HEAD_START && cloudable(job)) continue;
+    if (kind === "cloud" ? !cloudable(job, version) : cloudThere && now - Date.parse(job.updatedAt) < CLOUD_HEAD_START && cloudable(job)) continue;
     // A video job starts its run from nothing: what an earlier run left (taken back, or a late report) means nothing here.
     if (job.minWorker) job.step = job.progress = undefined;
     if (job.status !== "rendering") job.status = "working";
@@ -536,13 +554,14 @@ export function queue(job: MontageJob, action: JobAction) {
 }
 
 /**
- * A video reel the cloud could not finish goes to the Mac once instead of failing (METRI-66 follow-up): it waits in the
+ * A job the cloud could not finish (a video reel; a carrousel or a face-cam edit from METRI-71) goes to the Mac once
+ * instead of failing (METRI-66 follow-up): it waits in the
  * queue again, `cloudTries` at CLOUD_TRIES so the cloud never takes it back, with the cloud's error on show until the Mac
  * claims it. Only for a run of the cloud that the Mac can make (no file of the Mac is missing: it has them all); a
  * failure of the Mac itself is final as before. Returns the saved job, or undefined when it does not apply.
  */
 export function handToMac(job: MontageJob, kind: WorkerKind, error: string): MontageJob | undefined {
-  if (kind !== "cloud" || !isVideoJob(job) || !job.action) return undefined;
+  if (kind !== "cloud" || !job.action) return undefined;
   job.status = job.action === "final" ? "rendering" : "queued";
   job.step = `Le rendu cloud a échoué, le Mac va le reprendre (${error.slice(0, 160)})`;
   job.progress = undefined;

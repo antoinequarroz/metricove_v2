@@ -57,8 +57,25 @@ export async function scan(api, cfg, extra = []) {
 /**
  * Donne le chemin local de chaque rush de la tâche. Les rushes « upload » sont téléchargés dans le dossier
  * surveillé, déclarés avec `from` (ils gardent leur id), puis libérés sur le VPS.
+ * Avec `into` (le rendu cloud, METRI-71) : téléchargés dans ce dossier seulement, ni déclarés ni libérés (le serveur
+ * garde le sien, la tâche efface sa copie). Un rush du dossier du Mac n'y est jamais : le serveur ne donne pas ces tâches.
  */
-export async function localRushes(api, cfg, rushes) {
+export async function localRushes(api, cfg, rushes, { into } = {}) {
+  if (into) {
+    const map = {};
+    for (const r of rushes) {
+      if (r.origin === "mac") throw new Error(`Rush resté sur le Mac, le rendu cloud ne peut pas le lire : ${r.name || r.id}`);
+      assertSpace(cfg, cfg.minFreeGb + (r.size || 0) / 1e9);
+      const dest = join(ensureDir(into), `${r.id.slice(0, 12)}-${safeName(r.name || "rush.mp4")}`);
+      if (!existsSync(dest)) {
+        log("emprunt du rush", basename(dest));
+        await api.downloadRush(r.id, dest + ".part");
+        renameSync(dest + ".part", dest);
+      }
+      map[r.id] = dest;
+    }
+    return map;
+  }
   const map = {};
   const fetched = [];
   for (const r of rushes) {

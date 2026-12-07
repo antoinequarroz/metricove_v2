@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { getRushRow, releaseRushFile, rushFile, rushUrl } from "@/server/montage";
+import { getRushRow, releaseRushFile, rushFile, rushUrl, workerKind } from "@/server/montage";
+import { workerOfRequest } from "@/server/worker-tokens";
 import { streamFile } from "@/server/stream";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -12,8 +13,9 @@ export async function GET(req: Request, { params }: Ctx) {
   return streamFile(req, r ? rushFile(r) : undefined, "private, no-store");
 }
 
-/** The Mac has the file: free the server. */
-export async function DELETE(_req: Request, { params }: Ctx) {
+/** The Mac has the file: free the server. A cloud worker only borrows the rush for one job (METRI-71): never. */
+export async function DELETE(req: Request, { params }: Ctx) {
+  if (workerKind(req) === "cloud" || workerOfRequest(req)?.kind === "cloud") return NextResponse.json({ error: "Le rendu cloud ne garde pas les rushes : le serveur garde le sien" }, { status: 403 });
   if (!releaseRushFile((await params).id)) return NextResponse.json({ error: "Rush introuvable" }, { status: 404 });
   return NextResponse.json({ ok: true });
 }
