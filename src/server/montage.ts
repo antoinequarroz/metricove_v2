@@ -4,8 +4,8 @@ import path from "node:path";
 import { BUILTIN_SFX, DEFAULT_AUDIO, DEFAULT_CAPTIONS, MAX_SFX, MAX_STAGES, STAGE_ANIMS, STAGE_KINDS, type Sfx, type Stage, JOB_PHASES, MAX_TEXTS, MUSIC_FADE, REEL_ACTORS, REEL_BRIDGES, REEL_BRIDGES_V1, REEL_CAMERAS, REEL_FPB_RANGE, REEL_LAYOUTS, REEL_LAYOUTS_V1, REEL_SCREENS, REEL_SHAPES, REEL_SOURCES, REEL_SURFACES, REEL_TARGETS, REEL_VIDEO, REEL_ZONES, VIDEO_BEAT_ID, VIDEO_BOARD, VIDEO_ENGINES, VIDEO_LIMITS, VIDEO_MOMENT_ID, VIDEO_WORKER, isVideoJob, type AudioSettings, type FreeText, type MusicCue, type Broll, type CaptionStyle, type Edl, type EdlWord, type JobAction, type JobPhase, type JobRun, type MontageFormat, type MontageJob, type MontageMark, type MontageVersion, type ReelBeat, type ReelBridge, type ReelCode, type ReelEngine, type ReelFx, type ReelLayout, type ReelMoment, type ReelPlan, type ReelScene, type ReelVideo, type Rush, type WorkerSpeed } from "@/lib/montage";
 import { atLeast } from "@/lib/worker-version";
 import type { Look } from "@/lib/profiles";
-import { DATA_DIR, db, listProjects, setSetting } from "./db";
-import { currentSpace, MAIN_SPACE } from "./space";
+import { DATA_DIR, db, listProjects, setSetting, spaceOfProject } from "./db";
+import { currentSpace, MAIN_SPACE, runInSpace } from "./space";
 import { removeSources } from "./sources";
 import { deleteObject, downloadTo, isStored, keyOf, objectSize, presign, putFile, STORED, storeConfig } from "./object-store";
 import { mimeOfFile } from "@/lib/formats";
@@ -45,6 +45,8 @@ function init() {
   `);
   // Direct uploads (METRI-68): the file goes from the worker straight to object storage, under `key`.
   if (!(conn.prepare("pragma table_info(uploads)").all() as { name: string }[]).some((c) => c.name === "key")) conn.exec("alter table uploads add column key text");
+  // Espaces clients (METRI-72): an upload belongs to the space that started it (null: a render machine's, any space).
+  if (!(conn.prepare("pragma table_info(uploads)").all() as { name: string }[]).some((c) => c.name === "space_id")) conn.exec("alter table uploads add column space_id text");
   ready = true;
   return conn;
 }
@@ -93,8 +95,8 @@ export function createUpload(name: string, size: number, opts: { direct?: boolea
   // Under media/: a library video stays where it landed (no copy); a lifecycle rule on uploads/ would lose it.
   const key = cfg ? `media/${id}${path.extname(clean).toLowerCase().replace(/[^.a-z0-9]/g, "") || ".mp4"}` : null;
   init()
-    .prepare("insert into uploads (id, name, size, received, created_at, key) values (?, ?, ?, 0, ?, ?)")
-    .run(id, clean, Math.round(size), Date.now(), key);
+    .prepare("insert into uploads (id, name, size, received, created_at, key, space_id) values (?, ?, ?, 0, ?, ?, ?)")
+    .run(id, clean, Math.round(size), Date.now(), key, currentSpace());
   if (!cfg || !key) {
     fs.writeFileSync(uploadPath(id), "");
     return { id };
@@ -112,7 +114,10 @@ export class UploadError extends Error {
 }
 
 export function getUpload(id: string) {
-  return init().prepare("select * from uploads where id = ?").get(id) as UploadRow | undefined;
+  const u = init().prepare("select * from uploads where id = ?").get(id) as (UploadRow & { space_id: string | null }) | undefined;
+  const space = currentSpace();
+  // Another space's upload does not exist for this request; a render machine (no space) sees them all.
+  return u && (!space || !u.space_id || u.space_id === space) ? u : undefined;
 }
 
 export function appendUpload(id: string, offset: number, chunk: Buffer) {
@@ -378,6 +383,14 @@ export function deleteRush(id: string) {
 /* ---------- Jobs ---------- */
 
 type JobRow = { id: string; data: string; claimed_at: number | null; created_at: string };
+
+/**
+ * Runs what a worker sends in the space of the job's project (METRI-72): the video it makes, the posts it fills go
+ * there, never to Antoine's space. A person's request keeps its own space.
+ */
+export function inJobSpace<T>(job: Pick<MontageJob, "projectId">, fn: () => T): T {
+  return currentSpace() ? fn() : runInSpace(spaceOfProject(job.projectId), fn);
+}
 
 export function listJobs(): MontageJob[] {
   const jobs = (init().prepare("select * from montage_jobs order by created_at desc").all() as JobRow[]).map((r) => JSON.parse(r.data) as MontageJob);

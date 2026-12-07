@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { safeEqual, SESSION_COOKIE, validMediaSignature } from "./server/auth";
 import { currentSessionToken, mediaSecret } from "./server/password";
-import { ALL_SPACES, MAIN_SPACE, signSpace, SPACE_COOKIE, SPACE_HEADER, spaceSession, verifySpace } from "./server/space";
+import { ALL_SPACES, MAIN_SPACE, signSpace, SPACE_COOKIE, SPACE_HEADER, spaceSession, verifySpace, VIEW_COOKIE } from "./server/space";
+import { MEMBER_COOKIE, memberSpace } from "./server/space-members";
 import { isWorkerRoute, WORKER_TOKEN_PREFIX, workerOfToken } from "./server/worker-tokens";
 
 /** Routes of the whole app, not of one space (METRI-72, first part): only Antoine's space reaches them. */
@@ -48,10 +49,16 @@ export async function middleware(req: NextRequest) {
 
   const cookie = req.cookies.get(SESSION_COOKIE)?.value;
   // The space of the person signed in: set at sign-in, signed; the password is Antoine's ("main").
-  if (cookie && safeEqual(cookie, expected)) return pass(req, MAIN_SPACE);
-  // Someone else, signed in with the Compte Postmelo: a session bound to their space (METRI-72).
+  if (cookie && safeEqual(cookie, expected)) {
+    // Antoine looking at a client's space: the app shows that space; what belongs to the whole app stays his.
+    const view = verifySpace(req.cookies.get(VIEW_COOKIE)?.value, mediaSecret());
+    return pass(req, view && view !== ALL_SPACES && !MAIN_ONLY.test(req.nextUrl.pathname) ? view : MAIN_SPACE);
+  }
+  // Someone else, signed in with the Compte Postmelo: a session bound to their space and to them (METRI-72), valid
+  // while they are still a member of that space.
   const space = verifySpace(req.cookies.get(SPACE_COOKIE)?.value, mediaSecret());
-  if (cookie && space && space !== ALL_SPACES && safeEqual(cookie, spaceSession(expected, space))) {
+  const email = req.cookies.get(MEMBER_COOKIE)?.value;
+  if (cookie && space && space !== ALL_SPACES && email && memberSpace(email) === space && safeEqual(cookie, spaceSession(expected, space, email))) {
     // What is shared by the whole app stays Antoine's until each space has its own (réglages, clés, rushes du Mac…).
     if (MAIN_ONLY.test(req.nextUrl.pathname)) return NextResponse.json({ error: "Réservé au propriétaire de Metricove" }, { status: 403 });
     return pass(req, space);

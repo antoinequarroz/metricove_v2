@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { applyWeekly } from "@/server/weekly-ideas";
 import { cleanEffort, cleanModel } from "@/lib/audio-ai";
 import { addUsage, cleanUsage } from "@/lib/costs";
-import { isVideoJob, MAX_ASSET_COUNT, PASSAGE_WORKER, MAX_RULES, MAX_SENT_NOTES, REEL_TARGETS, REEL_VIDEO } from "@/lib/montage";
+import { type MontageJob, isVideoJob, MAX_ASSET_COUNT, PASSAGE_WORKER, MAX_RULES, MAX_SENT_NOTES, REEL_TARGETS, REEL_VIDEO } from "@/lib/montage";
 import { findAsset } from "@/server/library";
 import { listProjects } from "@/server/db";
 import { budgetBlock } from "@/server/costs";
@@ -11,7 +11,7 @@ import { cleanVideoLook, MAX_REF_IMAGES } from "@/lib/profiles";
 import { markSent, notesAsMarks } from "@/server/review-notes";
 import { ingestVideo } from "@/server/media";
 import { applyCaptionRevision, failCaptionRevision, failRemake, remakeWritten } from "@/server/post-review";
-import { cleanEdl, cleanMarks, cleanReel, deleteJob, dropPreviews, EMPTY_EDL, getJob, addVersion, handToMac, pageJob, previewPath, queue, release, reportRun, restoreReel, saveJob, staleWrite, touchJob, touchWorker, workerKind, workerStatus } from "@/server/montage";
+import { inJobSpace, cleanEdl, cleanMarks, cleanReel, deleteJob, dropPreviews, EMPTY_EDL, getJob, addVersion, handToMac, pageJob, previewPath, queue, release, reportRun, restoreReel, saveJob, staleWrite, touchJob, touchWorker, workerKind, workerStatus } from "@/server/montage";
 import { claudeAnswered, claudeFailed } from "@/server/ai-status";
 import fs from "node:fs";
 import { atLeast } from "@/lib/worker-version";
@@ -95,6 +95,10 @@ export async function PATCH(req: Request, { params }: Ctx) {
   const b = (raw && typeof raw === "object" ? raw : {}) as Body;
   const job = getJob(id);
   if (!job) return NextResponse.json({ error: "Montage introuvable" }, { status: 404 });
+  return inJobSpace(job, () => patchJob(req, b, job));
+}
+
+function patchJob(req: Request, b: Body, job: MontageJob) {
   // What a worker's run cost: counted whatever became of the job (done, failed, cancelled), never anything else.
   if (b.usage !== undefined) {
     const run = cleanUsage(b.usage);

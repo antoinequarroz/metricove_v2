@@ -6,11 +6,13 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { NetworkBadge } from "@/lib/networks";
 import { applyTheme, readTheme, type Theme } from "@/lib/theme";
+import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { AccountsSection } from "./accounts";
 import { AudioSection, ModelSection } from "./audio-settings";
 import { CostSection } from "./cost-settings";
 import { MailSection } from "./mail-settings";
+import { SpacesSection } from "./spaces-settings";
 import { StyleProfiles } from "./style-profiles";
 import { TregSection } from "./treg-settings";
 import { WorkerSection } from "./worker-settings";
@@ -47,6 +49,48 @@ async function json<T>(res: Response): Promise<T> {
 const dateFr = (iso: string) => new Date(iso).toLocaleString("fr-CH", { dateStyle: "long", timeStyle: "short" });
 
 export function SettingsPage() {
+  const owner = useStore((s) => s.space.owner);
+  return owner ? <OwnerSettings /> : <ClientSettings />;
+}
+
+/** A client in their own space (METRI-72): their session and the look of the app; the rest is Antoine's. */
+function ClientSettings() {
+  const space = useStore((s) => s.space);
+  const logout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    window.location.assign("/login");
+  };
+  return (
+    <>
+      <header className="flex flex-wrap items-end gap-4 border-b border-line px-6 py-5 max-md:px-4">
+        <div>
+          <h1 className="font-display text-[30px] leading-none">Réglages</h1>
+          <p className="mt-1.5 text-[13px] text-ink-3">Ta session et l&apos;apparence. Les comptes, l&apos;IA et le serveur sont gérés par Metricove.</p>
+        </div>
+      </header>
+      <div className="scroll-thin flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
+        <div className="mx-auto flex max-w-3xl flex-col gap-8">
+          <Group id="compte" title="Compte">
+            <Section title="Ton espace" hint="Tes projets, tes comptes, tes médias et tes posts ne sont visibles que dans cet espace.">
+              <div className="flex flex-wrap items-center gap-3 p-4">
+                <p className="min-w-0 flex-1 text-[14px] font-medium">{space.name || space.id}</p>
+                <Button type="button" variant="ghost" onClick={logout}>
+                  <LogOut className="size-4" />
+                  Se déconnecter
+                </Button>
+              </div>
+            </Section>
+          </Group>
+          <Group id="apparence" title="Apparence">
+            <ThemeSection />
+          </Group>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function OwnerSettings() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [failed, setFailed] = useState("");
 
@@ -74,7 +118,7 @@ export function SettingsPage() {
       <header className="flex flex-wrap items-end gap-4 border-b border-line px-6 py-5 max-md:px-4">
         <div>
           <h1 className="font-display text-[30px] leading-none">Réglages</h1>
-          <p className="mt-1.5 text-[13px] text-ink-3">Ton accès, l&apos;apparence, les comptes, l&apos;IA, les alertes et le serveur.</p>
+          <p className="mt-1.5 text-[13px] text-ink-3">Ton accès, l&apos;apparence, les comptes, les clients, l&apos;IA, les alertes et le serveur.</p>
         </div>
       </header>
       <div className="scroll-thin flex-1 overflow-y-auto px-6 py-5 max-md:px-4" id="reglages-scroll">
@@ -100,6 +144,9 @@ export function SettingsPage() {
               <AccountsSection delay={40} />
               {overview && overview.publisher.name !== "postiz" && <TregSection delay={45} />}
               {overview?.publisher.name === "treg" && <FacebookSection />}
+            </Group>
+            <Group id="clients" title="Clients">
+              <SpacesSection delay={40} />
             </Group>
             <Group id="ia" title="IA et vidéos">
               <ModelSection delay={40} />
@@ -130,6 +177,7 @@ const GROUPS = [
   { id: "compte", label: "Compte" },
   { id: "apparence", label: "Apparence" },
   { id: "connexions", label: "Comptes et connexions" },
+  { id: "clients", label: "Clients" },
   { id: "ia", label: "IA et vidéos" },
   { id: "notifications", label: "Alertes et coûts" },
   { id: "serveur", label: "Serveur" },

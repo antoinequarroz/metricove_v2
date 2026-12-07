@@ -1,7 +1,8 @@
 import "server-only";
 import { NETWORKS } from "@/lib/networks";
 import type { Post } from "@/lib/types";
-import { getPost, getSetting, listAccounts, listPosts, listProjects, savePost, setSetting } from "./db";
+import { getPost, getSetting, listAccounts, listMembers, listPosts, listProjects, listSpaces, savePost, setSetting } from "./db";
+import { MAIN_SPACE, runInSpace } from "./space";
 import { weeklyIdeasOf } from "./weekly-ideas";
 import { appUrl, mailLayout, mailReady, mailSettings, sendMail } from "./mailer";
 import { cloudable, listJobs, workerStatus } from "./montage";
@@ -113,8 +114,36 @@ export async function morningDigest(now = new Date()) {
   if (await trySend("mail du matin", mail.subject, mail)) setSetting("alerts:digest", z.day);
 }
 
+/**
+ * Espaces clients (METRI-72): each client space gets its own mail of the morning, about its posts only, sent to the
+ * people who sign in to it. Same hour, same mail server as Antoine's; once a day per space.
+ */
+export async function clientDigests(now = new Date()) {
+  const s = mailSettings();
+  if (!s.morning || !mailReady(s)) return;
+  const z = zurich(now);
+  if (z.hour < DIGEST_HOUR) return;
+  for (const space of listSpaces()) {
+    if (space.id === MAIN_SPACE) continue;
+    const key = `alerts:digest:${space.id}`;
+    const to = listMembers(space.id).map((m) => m.email).join(", ");
+    if (!to || getSetting<string>(key) === z.day) continue;
+    const mail = runInSpace(space.id, () => buildDigest(now, { hello: "Bonjour", mac: false }));
+    if (!mail) {
+      setSetting(key, z.day);
+      continue;
+    }
+    try {
+      await sendMail(mail.subject, mail.html, mail.text, { ...s, to });
+      setSetting(key, z.day);
+    } catch (e) {
+      console.error(`[alertes] mail du matin de l'espace ${space.id} non envoyé :`, (e as Error).message);
+    }
+  }
+}
+
 /** The mail of the morning, or undefined when there is nothing to tell. Exported for the test button. */
-export function buildDigest(now = new Date()) {
+export function buildDigest(now = new Date(), opts: { hello?: string; mac?: boolean } = {}) {
   const today = zurich(now).day;
   const yesterday = zurich(new Date(now.getTime() - 24 * 3600_000)).day;
   const posts = listPosts();
@@ -144,14 +173,14 @@ export function buildDigest(now = new Date()) {
   if (failed.length) blocks.push({ heading: `${failed.length} en échec`, lines: failed.slice(0, 5).map((p) => `${firstLine(p)}${p.retryAt ? " (nouvel essai prévu)" : ""}`) });
   blocks.push({ heading: "Hier", lines: [yPublished.length ? `${yPublished.length} publié${yPublished.length > 1 ? "s" : ""}.` : "Rien de publié."] });
   blocks.push({ heading: "Aujourd'hui", lines: todayPlanned.length ? todayPlanned.slice(0, 6).map((p) => `${zurich(new Date(p.scheduledAt)).time} · ${firstLine(p)}`) : ["Rien de programmé."] });
-  blocks.push({ heading: "Ton Mac", lines: [w.online ? `Connecté${w.version ? ` (version ${w.version})` : ""}.` : `Déconnecté${w.lastSeen ? ` depuis ${when(w.lastSeen)}` : ""}.`] });
+  if (opts.mac !== false) blocks.push({ heading: "Ton Mac", lines: [w.online ? `Connecté${w.version ? ` (version ${w.version})` : ""}.` : `Déconnecté${w.lastSeen ? ` depuis ${when(w.lastSeen)}` : ""}.`] });
 
   const subject = toReview.length ? `${toReview.length} post${toReview.length > 1 ? "s" : ""} à valider ce matin` : failed.length ? `${failed.length} publication${failed.length > 1 ? "s" : ""} en échec` : "Ta journée sur Metricove";
   const buttons = [
     ...(toReview.length ? [{ label: "Ouvrir « À valider »", href: `${appUrl()}/a-valider` }] : []),
     { label: "Ouvrir le calendrier", href: `${appUrl()}/calendar` },
   ];
-  return { subject, ...mailLayout("Bonjour Antoine", blocks, buttons) };
+  return { subject, ...mailLayout(opts.hello ?? "Bonjour Antoine", blocks, buttons) };
 }
 
 type BudgetAlert = { month?: string; sent?: Record<string, number> };

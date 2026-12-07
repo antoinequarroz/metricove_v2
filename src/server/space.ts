@@ -16,6 +16,8 @@ import { mediaSecret } from "./password";
 export const MAIN_SPACE = "main";
 export const SPACE_HEADER = "x-metricove-space";
 export const SPACE_COOKIE = "mc_space";
+/** The client space Antoine is looking at (Réglages → Clients → Ouvrir), signed; his own session stays his. */
+export const VIEW_COOKIE = "mc_view";
 /** The render machines work for every space: their requests are not narrowed to one. */
 export const ALL_SPACES = "*";
 
@@ -46,9 +48,11 @@ export function verifySpace(value: string | null | undefined, secret: string): s
 
 /**
  * The session of a person signed in with the Compte Postmelo into a space other than "main": derived from the
- * password session and the space, so removing the space cookie never falls back to Antoine's space.
+ * password session, the space and the person, so removing the space cookie never falls back to Antoine's space, and
+ * a person removed from the space (space-members.ts) is out at once.
  */
-export const spaceSession = (session: string, space: string) => crypto.createHmac("sha256", `session:${session}`).update(space).digest("base64url");
+export const spaceSession = (session: string, space: string, email: string) =>
+  crypto.createHmac("sha256", `session:${session}`).update(`${space}\n${email.toLowerCase()}`).digest("base64url");
 
 /**
  * The space the current code works for: a string narrows every read and write to that space, null means every
