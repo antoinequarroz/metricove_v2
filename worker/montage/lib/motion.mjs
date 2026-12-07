@@ -11,6 +11,7 @@ import { resolveTrack, musicCue } from "./audio.mjs";
 import { cleanTexts, textLayer } from "./texts.mjs";
 import { writeArts, checkArt } from "./motion-art.mjs";
 import { ENERGY_PACE, motionRules, motionStyleOf } from "./voice.mjs";
+import { hfEnv } from "./reel/hf-cli.mjs";
 
 const W = 1080, H = 1920, FPS = 30;
 export const MAX_SCENES = 8;
@@ -429,7 +430,7 @@ window.__timelines["main"]=tl; tl.seek(0);
 async function brokenArts(cfg, hf, arts) {
   // `validate` sort en code 1 quand il trouve une erreur : sa réponse JSON (stdout) est lue dans tous les cas.
   const out = await new Promise((res) => {
-    const p = spawn("npx", ["--yes", cfg.hyperframes, "validate", "--json", "--no-contrast", "--timeout", "5000", "."], { cwd: hf });
+    const p = spawn("npx", ["--yes", cfg.hyperframes, "validate", "--json", "--no-contrast", "--timeout", "5000", "."], { cwd: hf, env: { ...process.env, ...hfEnv(cfg) } });
     let o = "";
     p.stdout.on("data", (d) => (o += d));
     p.stderr.on("data", () => {});
@@ -535,7 +536,7 @@ export async function renderPlan(cfg, plan, dir, step = async () => {}, notes = 
     const page = motionPage(m, fonts, gsapSrc, a);
     writeFileSync(join(hf, "index.html"), page.html);
     rmSync(silent, { force: true });
-    await run("npx", ["--yes", cfg.hyperframes, "render", "--format", "mp4", "--fps", String(FPS), "--workers", "1", "-o", silent, "--quiet", "."], { cwd: hf });
+    await run("npx", ["--yes", cfg.hyperframes, "render", "--format", "mp4", "--fps", String(FPS), "--workers", "1", "-o", silent, "--quiet", "."], { cwd: hf, env: hfEnv(cfg) });
     if (!existsSync(silent)) throw new Error("Le rendu du reel n'a produit aucune vidéo.");
     return page;
   };

@@ -9,6 +9,7 @@ import { run, ensureDir, home } from "./util.mjs";
 import { fontFaceCss, fontPaths } from "./fonts.mjs";
 import { textLayer } from "./texts.mjs";
 import { stageLayer } from "./stage.mjs";
+import { hfEnv } from "./reel/hf-cli.mjs";
 
 const E = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const f = (x) => Number(x).toFixed(3);
@@ -233,6 +234,6 @@ export async function renderOverlay(cfg, dir, html, out, { fps, theme }) {
     html = html.replace(/https:\/\/cdn\.jsdelivr\.net\/npm\/gsap@[^"]+/, "assets/gsap.min.js");
   }
   writeFileSync(join(dir, "index.html"), html);
-  await run("npx", ["--yes", cfg.hyperframes, "render", "--format", "mov", "--fps", String(fps), "--workers", "1", "-o", out, "--quiet", "."], { cwd: dir });
+  await run("npx", ["--yes", cfg.hyperframes, "render", "--format", "mov", "--fps", String(fps), "--workers", "1", "-o", out, "--quiet", "."], { cwd: dir, env: hfEnv(cfg) });
   return out;
 }
