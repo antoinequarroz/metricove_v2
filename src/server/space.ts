@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import { headers, type UnsafeUnwrappedHeaders } from "next/headers";
 import { mediaSecret } from "./password";
+import { type Role, ROLE_HEADER, verifyRole } from "./roles";
 
 /**
  * Espaces clients (METRI-72): every project, account, media and post belongs to one space, and a request only
@@ -71,4 +72,23 @@ export function currentSpace(): string | null {
   const space = verifySpace(raw, mediaSecret());
   if (space === ALL_SPACES) return null;
   return space ?? MAIN_SPACE;
+}
+
+/**
+ * The role of the current request in its space (METRI-73). The middleware signs it with the space; without it (the
+ * scheduler, scripts, runInSpace, routes the middleware skips, which check their own access) the code acts as admin.
+ */
+export function currentRole(): Role {
+  if (als.getStore()) return "admin";
+  let h: { get(name: string): string | null };
+  try {
+    h = headers() as unknown as UnsafeUnwrappedHeaders;
+  } catch {
+    return "admin";
+  }
+  const raw = h.get(ROLE_HEADER);
+  if (!raw) return "admin";
+  const space = verifySpace(h.get(SPACE_HEADER), mediaSecret());
+  // A header that does not match its space: the least of the roles.
+  return (space && verifyRole(raw, space, mediaSecret())) || "valide";
 }

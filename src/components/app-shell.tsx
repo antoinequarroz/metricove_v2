@@ -70,7 +70,7 @@ export function AppShell({ children, suite = [] }: { children: React.ReactNode; 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         useStore.getState().setCommandOpen(!useStore.getState().commandOpen);
-      } else if (!typing && e.key.toLowerCase() === "n" && !e.metaKey && !e.ctrlKey && !useStore.getState().composer.open) {
+      } else if (!typing && e.key.toLowerCase() === "n" && !e.metaKey && !e.ctrlKey && !useStore.getState().composer.open && useStore.getState().space.role !== "valide") {
         e.preventDefault();
         useStore.getState().openComposer();
       }
@@ -128,6 +128,8 @@ function Sidebar({ suite }: { suite: SuiteApp[] }) {
   const media = useStore((s) => s.media);
   const posts = useStore((s) => s.posts);
   const openComposer = useStore((s) => s.openComposer);
+  // « Valide seulement » (METRI-73) ne crée pas de post.
+  const readOnly = useStore((s) => s.space.role === "valide");
   const setCommandOpen = useStore((s) => s.setCommandOpen);
   const publisher = useStore((s) => s.publisher);
   const integrations = useStore((s) => s.integrations);
@@ -149,7 +151,9 @@ function Sidebar({ suite }: { suite: SuiteApp[] }) {
       <div className="mb-3 flex gap-1.5">
         <button
           onClick={() => openComposer()}
-          className="press flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent text-[13px] font-medium text-accent-ink shadow-[0_1px_0_rgba(255,255,255,0.25)_inset,0_6px_16px_-6px_var(--accent)] hover:brightness-[1.06]"
+          disabled={readOnly}
+          title={readOnly ? "Ton rôle permet de valider, commenter et lire" : undefined}
+          className="press flex h-9 flex-1 disabled:pointer-events-none disabled:opacity-40 items-center justify-center gap-1.5 rounded-lg bg-accent text-[13px] font-medium text-accent-ink shadow-[0_1px_0_rgba(255,255,255,0.25)_inset,0_6px_16px_-6px_var(--accent)] hover:brightness-[1.06]"
         >
           <Plus className="size-4" strokeWidth={2.4} />
           Nouveau post
@@ -324,6 +328,8 @@ function FailureBanner() {
 function MobileBar({ suite }: { suite: SuiteApp[] }) {
   const pathname = usePathname();
   const openComposer = useStore((s) => s.openComposer);
+  // « Valide seulement » (METRI-73) ne crée pas de post.
+  const readOnly = useStore((s) => s.space.role === "valide");
   return (
     <div className="flex items-center gap-1 border-b border-line px-3 py-2 md:hidden">
       <Logo className="mr-1 size-6" />
@@ -338,7 +344,7 @@ function MobileBar({ suite }: { suite: SuiteApp[] }) {
         </Link>
       ))}
       <SuiteMenu apps={suite} align="right" className="ml-auto" />
-      <button onClick={() => openComposer()} aria-label="Nouveau post" className="press flex size-9 items-center justify-center rounded-lg bg-accent text-accent-ink">
+      <button onClick={() => openComposer()} disabled={readOnly} aria-label="Nouveau post" className="press disabled:opacity-40 flex size-9 items-center justify-center rounded-lg bg-accent text-accent-ink">
         <Plus className="size-4" strokeWidth={2.4} />
       </button>
     </div>

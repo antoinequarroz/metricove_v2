@@ -96,7 +96,7 @@ export const useStore = create<State>()(
       publisher: { name: "demo", label: "Mode démo", ready: true },
       integrations: { hermes: false, inbox: false },
       ai: { state: "unknown", label: "Pas encore utilisé" },
-      space: { id: "main", name: "", owner: true, viewing: false },
+      space: { id: "main", name: "", owner: true, viewing: false, role: "admin", creatorsPublish: true },
       view: "month",
       cursor: new Date().toISOString(),
       hiddenAccounts: [],

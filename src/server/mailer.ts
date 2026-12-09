@@ -106,7 +106,12 @@ export async function sendMail(subject: string, html: string, text: string, s = 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /** A sober mail: a title, blocks of lines, buttons. Plain HTML with inline styles, which every mail app shows. */
-export function mailLayout(title: string, blocks: { heading?: string; lines: string[] }[], buttons: { label: string; href: string }[] = []) {
+export function mailLayout(
+  title: string,
+  blocks: { heading?: string; lines: string[] }[],
+  buttons: { label: string; href: string }[] = [],
+  footer = "Tu reçois ce mail parce qu'il est activé dans Réglages → Alertes.",
+) {
   const html = `<!doctype html><html lang="fr"><body style="margin:0;background:#efede8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#181715">
 <div style="max-width:560px;margin:0 auto;padding:28px 20px">
 <p style="margin:0 0 18px;font-size:13px;color:#8c8880">Metricove</p>
@@ -122,7 +127,7 @@ ${blocks
   .join("")}
 ${buttons.length ? `<p style="margin:18px 0 4px">${buttons.map((b, i) => `<a href="${esc(b.href)}" style="display:inline-block;margin:0 8px 8px 0;padding:9px 16px;border-radius:9px;font-size:14px;font-weight:600;text-decoration:none;${i === 0 ? "background:#ff5a1f;color:#ffffff" : "background:#f4f2ee;color:#181715;border:1px solid rgba(23,22,20,0.16)"}">${esc(b.label)}</a>`).join("")}</p>` : ""}
 </div>
-<p style="margin:14px 0 0;font-size:12px;color:#8c8880">Tu reçois ce mail parce qu'il est activé dans Réglages → Alertes.</p>
+<p style="margin:14px 0 0;font-size:12px;color:#8c8880">${esc(footer)}</p>
 </div></body></html>`;
   const text = [title, "", ...blocks.flatMap((b) => [...(b.heading ? [b.heading.toUpperCase()] : []), ...b.lines, ""]), ...buttons.map((b) => `${b.label} : ${b.href}`)].join("\n");
   return { html, text };

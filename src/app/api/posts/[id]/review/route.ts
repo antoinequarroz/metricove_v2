@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { getPost } from "@/server/db";
 import { getJob } from "@/server/montage";
+import { reviewRefusal } from "@/server/roles";
+import { currentRole, currentSpace, MAIN_SPACE } from "@/server/space";
+import { spaceRules } from "@/server/space-team";
 import { approvePost, attachRemake, commentPost, keepAsRule, releaseLostNote, remakePost, restoreVersion } from "@/server/post-review";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -19,6 +22,10 @@ export async function POST(req: Request, { params }: Ctx) {
   if (!found) return NextResponse.json({ error: "Post introuvable" }, { status: 404 });
   const post = releaseLostNote(found, (id) => !!getJob(id));
   const b = (await req.json().catch(() => ({}))) as { action?: string; at?: unknown; now?: unknown; text?: unknown; kind?: unknown; jobId?: unknown; mediaIds?: unknown; noteId?: unknown };
+  // What their role allows in this space (METRI-73).
+  const space = currentSpace() ?? MAIN_SPACE;
+  const refused = reviewRefusal(currentRole(), b.action, space === MAIN_SPACE || spaceRules(space).creatorsPublish);
+  if (refused) return NextResponse.json({ error: refused }, { status: 403 });
   const result =
     b.action === "approve"
       ? approvePost(post, { at: typeof b.at === "string" ? b.at : undefined, now: b.now === true })

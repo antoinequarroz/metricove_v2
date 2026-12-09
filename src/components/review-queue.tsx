@@ -24,6 +24,13 @@ import { Avatar, AvatarStack, Button, Kbd, MediaThumb } from "./ui";
 const MAX_NOTE = 1000;
 
 /** The same hour as the proposed date, on the first day it is still ahead. */
+/** Whether this person may validate (METRI-73): a creator only when their space lets them publish. */
+const NO_APPROVE = "Un admin ou un valideur de l'espace valide ce post";
+function useCanApprove() {
+  const space = useStore((s) => s.space);
+  return space.role !== "createur" || space.creatorsPublish;
+}
+
 function nextSlot(iso: string) {
   const d = new Date(iso);
   const now = new Date();
@@ -165,6 +172,7 @@ function useRemakeRenderer(queue: Post[]) {
 }
 
 export function ReviewQueue() {
+  const canApprove = useCanApprove();
   const all = useStore((s) => s.posts);
   const media = useStore((s) => s.media);
   const load = useStore((s) => s.load);
@@ -254,7 +262,7 @@ export function ReviewQueue() {
       } else if (k === "k" || e.key === "ArrowUp") {
         e.preventDefault();
         setCurrentId(queue[Math.max(0, i - 1)]?.id);
-      } else if (k === "v" && !busy && !isLate(current) && !working(current)) {
+      } else if (k === "v" && canApprove && !busy && !isLate(current) && !working(current)) {
         e.preventDefault();
         // Moved to another time on the card (best slot or date typed): V validates at that time, as the button does.
         const moved = document.querySelector<HTMLButtonElement>("[data-rescheduled]");
@@ -270,7 +278,7 @@ export function ReviewQueue() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [queue, current, busy, approve]);
+  }, [queue, current, busy, approve, canApprove]);
 
   const allChecked = queue.length > 0 && stillChecked.length === queue.length;
 
@@ -287,7 +295,7 @@ export function ReviewQueue() {
               <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={allChecked} onChange={() => setChecked(allChecked ? [] : queue.map((p) => p.id))} />
               Tout sélectionner
             </label>
-            <Button variant="primary" disabled={!stillChecked.length || busy} onClick={approveChecked}>
+            <Button variant="primary" disabled={!stillChecked.length || busy || !canApprove} onClick={approveChecked} title={canApprove ? undefined : NO_APPROVE}>
               <Check className="size-4" strokeWidth={2.4} />
               Valider {stillChecked.length ? `la sélection (${stillChecked.length})` : "la sélection"}
             </Button>
@@ -384,6 +392,7 @@ function ReviewDetail({
   commentRef: React.RefObject<HTMLTextAreaElement | null>;
   onDeleted: () => void;
 }) {
+  const canApprove = useCanApprove();
   const allAccounts = useStore((s) => s.accounts);
   const accounts = allAccounts.filter((a) => post.accountIds.includes(a.id));
   const checks = checksOf(post, media, allAccounts);
@@ -650,9 +659,9 @@ function ReviewDetail({
             <Button
               variant="primary"
               data-rescheduled={moved || undefined}
-              disabled={busy || busyClaude || blocked || (reschedule && !atValid)}
+              disabled={busy || busyClaude || blocked || (reschedule && !atValid) || !canApprove}
               onClick={() => onApprove(post, reschedule ? at : undefined)}
-              title={busyClaude ? "Attends la nouvelle version de Claude" : blocked ? "Corrige d'abord ce qui est en rouge" : undefined}
+              title={!canApprove ? NO_APPROVE : busyClaude ? "Attends la nouvelle version de Claude" : blocked ? "Corrige d'abord ce qui est en rouge" : undefined}
             >
               <Check className="size-4" strokeWidth={2.4} />
               Valider

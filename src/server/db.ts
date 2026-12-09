@@ -163,8 +163,16 @@ export function db() {
     if (!has) conn.exec(`alter table ${t} add column space_id text not null default '${MAIN_SPACE}'`);
   }
   conn.exec("create index if not exists posts_space on posts (space_id, scheduled_at)");
+  // Invitations (METRI-73): a person invited and not signed in yet has until invite_until; joined_at once they came.
+  const memberCols = (conn.prepare("pragma table_info(space_members)").all() as { name: string }[]).map((c) => c.name);
+  if (!memberCols.includes("invite_until")) {
+    conn.exec("alter table space_members add column invite_until text");
+    conn.exec("alter table space_members add column invited_by text");
+    conn.exec("alter table space_members add column joined_at text");
+    conn.exec("update space_members set joined_at = created_at");
+  }
   // The middleware's copy of who may enter which space, in step with the table from the start.
-  writeMembers(conn.prepare("select email, space_id as spaceId from space_members").all() as { email: string; spaceId: string }[]);
+  writeMembers(conn.prepare("select email, space_id as spaceId, role from space_members").all() as { email: string; spaceId: string; role: string }[]);
   globalForDb.__metricoveDb = conn;
   maybeSeed(conn);
   return conn;
@@ -231,7 +239,21 @@ function spaceOfAccounts(ids: string[]): string | undefined {
 }
 
 export type Space = { id: string; name: string; createdAt: string };
-export type SpaceMember = { email: string; spaceId: string; name?: string; role: string; createdAt: string };
+export type SpaceMember = {
+  email: string;
+  spaceId: string;
+  name?: string;
+  /** admin, createur or valide (METRI-73); "owner" from before the roles reads as admin. */
+  role: string;
+  createdAt: string;
+  /** Not signed in yet: the invitation holds until then. */
+  inviteUntil?: string;
+  invitedBy?: string;
+  joinedAt?: string;
+};
+
+const MEMBER_COLUMNS = "email, space_id as spaceId, name, role, created_at as createdAt, invite_until as inviteUntil, invited_by as invitedBy, joined_at as joinedAt";
+const cleanMember = (m: SpaceMember | undefined) => m && (Object.fromEntries(Object.entries(m).filter(([, v]) => v !== null)) as SpaceMember);
 
 export function listSpaces(): Space[] {
   return (db().prepare("select id, name, created_at as createdAt from spaces order by created_at").all() as Space[]);
@@ -246,12 +268,12 @@ export function createSpace(name: string): Space {
 }
 
 export function memberOf(email: string): SpaceMember | undefined {
-  return db().prepare("select email, space_id as spaceId, name, role, created_at as createdAt from space_members where email = ?").get(email.trim().toLowerCase()) as SpaceMember | undefined;
+  return cleanMember(db().prepare(`select ${MEMBER_COLUMNS} from space_members where email = ?`).get(email.trim().toLowerCase()) as SpaceMember | undefined);
 }
 
 export function listMembers(spaceId?: string): SpaceMember[] {
-  const sql = "select email, space_id as spaceId, name, role, created_at as createdAt from space_members";
-  return (spaceId ? db().prepare(`${sql} where space_id = ? order by created_at`).all(spaceId) : db().prepare(`${sql} order by created_at`).all()) as SpaceMember[];
+  const sql = `select ${MEMBER_COLUMNS} from space_members`;
+  return ((spaceId ? db().prepare(`${sql} where space_id = ? order by created_at`).all(spaceId) : db().prepare(`${sql} order by created_at`).all()) as SpaceMember[]).map((m) => cleanMember(m)!);
 }
 
 export function removeMember(email: string) {
@@ -263,11 +285,30 @@ export function renameSpace(id: string, name: string) {
   db().prepare("update spaces set name = ? where id = ?").run(name.trim().slice(0, 80) || "Espace", id);
 }
 
-export function addMember(email: string, spaceId: string, name?: string, role = "owner") {
+/**
+ * Puts a person in a space with a role. An invitation (`invite`) holds until its date and waits for their first
+ * sign-in; without it, they are in at once (the person who made their own space when signing in).
+ */
+export function addMember(email: string, spaceId: string, name?: string, role = "admin", invite?: { until: string; by?: string }) {
+  const now = new Date().toISOString();
   db()
-    .prepare("insert into space_members (email, space_id, name, role, created_at) values (?, ?, ?, ?, ?) on conflict(email) do update set space_id = excluded.space_id, name = excluded.name, role = excluded.role")
-    .run(email.trim().toLowerCase(), spaceId, name ?? null, role, new Date().toISOString());
+    .prepare(
+      `insert into space_members (email, space_id, name, role, created_at, invite_until, invited_by, joined_at) values (?, ?, ?, ?, ?, ?, ?, ?)
+       on conflict(email) do update set space_id = excluded.space_id, name = coalesce(excluded.name, space_members.name), role = excluded.role,
+         invite_until = excluded.invite_until, invited_by = excluded.invited_by, joined_at = excluded.joined_at, created_at = excluded.created_at`,
+    )
+    .run(email.trim().toLowerCase(), spaceId, name ?? null, role, now, invite?.until ?? null, invite?.by ?? null, invite ? null : now);
   writeMembers(listMembers());
+}
+
+export function setMemberRole(email: string, role: string) {
+  db().prepare("update space_members set role = ? where email = ?").run(role, email.trim().toLowerCase());
+  writeMembers(listMembers());
+}
+
+/** Their first sign-in: the invitation is used. */
+export function markJoined(email: string) {
+  db().prepare("update space_members set joined_at = ?, invite_until = null where email = ? and joined_at is null").run(new Date().toISOString(), email.trim().toLowerCase());
 }
 
 /* ---------- Accounts ---------- */
