@@ -95,8 +95,11 @@ export function faceLayers(stages, W, H, srcs) {
   stages.forEach((s, i) => {
     if (s.kind === "card") return;
     const L = `fl${i}`, src = srcs[i];
-    const fade = `fade=t=in:st=${f(s.a)}:d=0.2:alpha=1,fade=t=out:st=${f(Math.max(s.a, s.b - 0.2))}:d=0.2:alpha=1`;
-    const head = `[${src}]trim=start=${f(s.a)}:end=${f(s.b)}`;
+    // La copie démarre à 0 avec des images transparentes (tpad) jusqu'au temps fort, au lieu d'un trim qui en jette le
+    // début : l'overlay réclamait ces images dès la première seconde, et le split gardait en mémoire toute l'image
+    // montée jusque-là (plus de 2,5 Go pour un temps fort à 15 s, METRI-71 : rendu final tué par manque de mémoire).
+    const fade = `fade=t=in:st=0:d=0.2:alpha=1,fade=t=out:st=${f(Math.max(0, s.b - s.a - 0.2))}:d=0.2:alpha=1,tpad=start_duration=${f(s.a)}:color=black@0`;
+    const head = `[${src}]trim=start=${f(s.a)}:end=${f(s.b)},setpts=PTS-STARTPTS`;
     const cx = Math.min(1, Math.max(0, s.face?.cx ?? 0.5)), cy = Math.min(1, Math.max(0, s.face?.cy ?? 0.4));
     if (s.kind === "split") {
       const portrait = H >= W;
