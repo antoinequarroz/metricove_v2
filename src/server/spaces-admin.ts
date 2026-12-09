@@ -1,5 +1,6 @@
 import "server-only";
-import { addMember, createSpace, db, listMembers, listSpaces, removeMember, renameSpace, type SpaceMember } from "./db";
+import { createSpace, db, listSpaces, removeMember, renameSpace } from "./db";
+import { type Member, spaceMembers, spaceRules, type SpaceRules } from "./space-team";
 import { MAIN_SPACE } from "./space";
 
 /**
@@ -9,21 +10,19 @@ import { MAIN_SPACE } from "./space";
  */
 
 export type SpaceProject = { id: string; name: string; hue: number };
-export type SpaceOverview = { id: string; name: string; createdAt: string; main: boolean; members: SpaceMember[]; projects: SpaceProject[]; accounts: number; posts: number; media: number };
-
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export type SpaceOverview = { id: string; name: string; createdAt: string; main: boolean; members: Member[]; rules: SpaceRules; projects: SpaceProject[]; accounts: number; posts: number; media: number };
 
 const counts = (table: "accounts" | "posts" | "media") =>
   new Map((db().prepare(`select space_id as id, count(*) as n from ${table} group by space_id`).all() as { id: string; n: number }[]).map((r) => [r.id, r.n]));
 
 export function spacesOverview(): SpaceOverview[] {
-  const members = listMembers();
   const projects = db().prepare("select id, name, hue, space_id from projects order by position").all() as (SpaceProject & { space_id: string })[];
   const [accounts, posts, media] = [counts("accounts"), counts("posts"), counts("media")];
   return listSpaces().map((s) => ({
     ...s,
     main: s.id === MAIN_SPACE,
-    members: members.filter((m) => m.spaceId === s.id),
+    members: spaceMembers(s.id),
+    rules: spaceRules(s.id),
     projects: projects.filter((p) => p.space_id === s.id).map(({ id, name, hue }) => ({ id, name, hue })),
     accounts: accounts.get(s.id) ?? 0,
     posts: posts.get(s.id) ?? 0,
@@ -56,27 +55,6 @@ export function dropSpace(id: string): true | string {
   if (s.projects.length || s.accounts || s.posts || s.media) return "Cet espace a encore des projets, des comptes, des posts ou des médias : déplace d'abord ses projets.";
   for (const m of s.members) removeMember(m.email);
   db().prepare("delete from spaces where id = ?").run(id);
-  return true;
-}
-
-/**
- * Lets a person in: at their next sign-in with the Compte PostMelo, they enter this space. Antoine's space has no
- * members (the administrators of the Compte enter it), so a client never gets the owner's access by mistake.
- */
-export function letIn(spaceId: string, email: unknown, name: unknown): true | string {
-  if (spaceId === MAIN_SPACE) return "Ton espace est réservé aux administrateurs du Compte PostMelo";
-  if (!known(spaceId)) return "Espace introuvable";
-  const clean = typeof email === "string" ? email.trim().toLowerCase() : "";
-  if (!EMAIL.test(clean) || clean.length > 200) return "Adresse e-mail invalide";
-  addMember(clean, spaceId, typeof name === "string" && name.trim() ? name.trim().slice(0, 80) : undefined);
-  return true;
-}
-
-/** Takes a person out; their session ends at their next request. */
-export function letOut(spaceId: string, email: string): true | string {
-  const m = listMembers(spaceId).find((x) => x.email === email.trim().toLowerCase());
-  if (!m) return "Personne introuvable dans cet espace";
-  removeMember(m.email);
   return true;
 }
 

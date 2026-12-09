@@ -163,7 +163,17 @@ export type AppState = {
   /** State of Claude's connection, as the last jobs showed it (METRI-24). */
   ai?: { state: "ok" | "auth" | "limit" | "unknown"; label: string };
   /** The space shown (METRI-72): Antoine (owner), possibly looking at a client's space, or a client in theirs. */
-  space?: { id: string; name: string; owner: boolean; viewing: boolean };
+  space?: {
+    id: string;
+    name: string;
+    owner: boolean;
+    viewing: boolean;
+    /** Their role in the space (METRI-73): admin, createur or valide. */
+    role: "admin" | "createur" | "valide";
+    email?: string;
+    /** Whether a creator's post goes out without a validation. */
+    creatorsPublish: boolean;
+  };
 };
 
 /** Numbers read from a network for one account. Missing values mean the network does not give them. */

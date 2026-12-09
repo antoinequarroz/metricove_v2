@@ -1,18 +1,21 @@
 "use client";
 
-import { ArrowRightLeft, ExternalLink, Loader2, Plus, Trash2, UserPlus, X } from "lucide-react";
+import { ArrowRightLeft, ExternalLink, Loader2, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui";
 
-type Member = { email: string; spaceId: string; name?: string | null; role: string; createdAt: string };
+import { MembersPanel, type PanelMember, type Rules } from "./members-panel";
+
+type Member = PanelMember & { spaceId: string; createdAt: string };
 type Space = {
   id: string;
   name: string;
   createdAt: string;
   main: boolean;
   members: Member[];
+  rules: Rules;
   projects: { id: string; name: string; hue: number }[];
   accounts: number;
   posts: number;
@@ -59,7 +62,7 @@ export function SpacesSection({ delay = 0 }: { delay?: number }) {
     try {
       await json(await send("/api/settings/spaces", "POST", { name }));
       setName("");
-      toast.success("Espace créé", { description: "Ajoute l'adresse de ton client, puis déplace son projet." });
+      toast.success("Espace créé", { description: "Invite ton client, puis déplace son projet." });
       await load();
     } catch (e) {
       toast.error("Pas créé", { description: (e as Error).message });
@@ -72,8 +75,8 @@ export function SpacesSection({ delay = 0 }: { delay?: number }) {
     <section id="espaces" className="rise scroll-mt-4" style={{ animationDelay: `${delay}ms` }}>
       <h2 className="text-[15px] font-semibold">Espaces clients</h2>
       <p className="mt-1.5 text-[13px] text-ink-3">
-        Chaque client a son espace : il n&apos;y voit que ses projets, ses comptes, ses médias et ses posts. Il y entre avec son Compte PostMelo, à
-        l&apos;adresse que tu ajoutes ici. Tes réglages, tes clés et ton Mac restent à toi.
+        Chaque client a son espace : il n&apos;y voit que ses projets, ses comptes, ses médias et ses posts. Tu l&apos;invites ici avec un rôle (admin, créateur ou
+        valide seulement), et il entre avec son Compte PostMelo. Tes réglages, tes clés et ton Mac restent à toi.
       </p>
       <div className="mt-3 overflow-hidden rounded-xl border border-line bg-surface shadow-card">
         {!spaces ? (
@@ -104,7 +107,6 @@ export function SpacesSection({ delay = 0 }: { delay?: number }) {
 }
 
 function SpaceRow({ space, spaces, onChanged }: { space: Space; spaces: Space[]; onChanged: () => Promise<unknown> }) {
-  const [email, setEmail] = useState("");
   const [busy, setBusy] = useState("");
   const [moving, setMoving] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -129,9 +131,6 @@ function SpaceRow({ space, spaces, onChanged }: { space: Space; spaces: Space[];
     }
   };
 
-  const addMember = () =>
-    run("member", async () => json(await send(`/api/settings/spaces/${space.id}/members`, "POST", { email })), "Accès ajouté").then((ok) => ok && setEmail(""));
-  const removeMember = (m: Member) => run(`out:${m.email}`, async () => json(await send(`/api/settings/spaces/${space.id}/members?email=${encodeURIComponent(m.email)}`, "DELETE")), "Accès retiré");
   const move = () =>
     pick &&
     run("move", async () => {
@@ -232,42 +231,14 @@ function SpaceRow({ space, spaces, onChanged }: { space: Space; spaces: Space[];
         <>
           <div className="flex flex-col gap-1.5">
             <p className="text-[12.5px] font-medium text-ink-2">Qui entre dans cet espace</p>
-            {space.members.length ? (
-              <ul className="flex flex-col gap-1">
-                {space.members.map((m) => (
-                  <li key={m.email} className="flex items-center gap-2 text-[13px]">
-                    <span className="min-w-0 flex-1 truncate">
-                      {m.name ? <span className="font-medium">{m.name} · </span> : null}
-                      <span className="text-ink-2">{m.email}</span>
-                    </span>
-                    <button
-                      type="button"
-                      className="press grid size-8 place-items-center rounded-md text-ink-3 hover:bg-ink/5 hover:text-danger disabled:opacity-40"
-                      onClick={() => removeMember(m)}
-                      disabled={busy === `out:${m.email}`}
-                      aria-label={`Retirer l'accès de ${m.email}`}
-                    >
-                      <X className="size-4" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-[13px] text-ink-3">Personne pour l&apos;instant.</p>
-            )}
-            <form
-              className="flex flex-wrap items-center gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (email.trim()) void addMember();
-              }}
-            >
-              <input type="email" className={cn(inputClass, "flex-1 basis-56")} placeholder="client@exemple.ch" value={email} onChange={(e) => setEmail(e.target.value)} aria-label={`Adresse à ajouter à ${space.name}`} />
-              <Button type="submit" size="sm" disabled={!email.trim() || busy === "member"}>
-                <UserPlus className="size-3.5" />
-                Ajouter
-              </Button>
-            </form>
+            <MembersPanel
+              label={`Membres de ${space.name}`}
+              api={`/api/settings/spaces/${space.id}/members`}
+              members={space.members}
+              rules={space.rules}
+              saveRules={async (r) => json(await send(`/api/settings/spaces/${space.id}`, "PATCH", r))}
+              onChanged={onChanged}
+            />
           </div>
 
           {others.length > 0 && (

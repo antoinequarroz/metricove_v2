@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { CAROUSEL_MAX, postProblems } from "@/lib/formats";
 import { getMedia, getPost, listAccounts, savePost } from "@/server/db";
 import { tick } from "@/server/scheduler";
+import { currentRole, currentSpace, MAIN_SPACE } from "@/server/space";
+import { spaceRules } from "@/server/space-team";
 import type { Network, Post, PostFormat } from "@/lib/types";
 
 const STATUSES = ["draft", "review", "scheduled"] as const;
@@ -29,7 +31,11 @@ export async function POST(req: Request) {
   if (existing && (existing.status === "published" || existing.status === "publishing"))
     return NextResponse.json({ error: "Ce post est déjà publié" }, { status: 409 });
   const origin = ORIGINS.find((o) => o === body.origin) ?? existing?.origin ?? "manual";
-  const status = asked === "draft" && (existing ? existing.status === "review" : origin !== "manual") ? "review" : asked;
+  // A creator's post waits for validation unless the space lets its creators publish (METRI-73), a scheduled post
+  // they change included: what goes out is always what someone validated.
+  const space = currentSpace() ?? MAIN_SPACE;
+  const held = currentRole() === "createur" && space !== MAIN_SPACE && !spaceRules(space).creatorsPublish && asked === "scheduled";
+  const status = held || (asked === "draft" && (existing ? existing.status === "review" : origin !== "manual")) ? "review" : asked;
   const preparedBy = typeof body.preparedBy === "string" && body.preparedBy.trim() ? body.preparedBy.trim().slice(0, 80) : existing?.preparedBy;
 
   // Accounts that already got this video keep their result, so publishing again (after a

@@ -2,7 +2,8 @@ import "server-only";
 import { safeEqual, SESSION_COOKIE } from "./auth";
 import { currentSessionToken, mediaSecret } from "./password";
 import { ALL_SPACES, MAIN_SPACE, SPACE_COOKIE, spaceSession, verifySpace } from "./space";
-import { MEMBER_COOKIE, memberSpace } from "./space-members";
+import { roleRefusal } from "./roles";
+import { MEMBER_COOKIE, memberRole, memberSpace } from "./space-members";
 import { isWorkerRoute, workerOfToken } from "./worker-tokens";
 
 /**
@@ -35,5 +36,7 @@ export async function requestSpace(req: Request): Promise<string | false> {
   const space = verifySpace(read(SPACE_COOKIE), mediaSecret());
   const email = read(MEMBER_COOKIE);
   if (!space || space === ALL_SPACES || !email || memberSpace(email) !== space) return false;
+  // Their role (METRI-73): « valide seulement » sends no file.
+  if (roleRefusal(memberRole(email), req.method, new URL(req.url).pathname)) return false;
   return safeEqual(cookie, spaceSession(expected, space, email)) ? space : false;
 }

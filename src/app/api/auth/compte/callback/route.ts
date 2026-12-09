@@ -2,10 +2,11 @@ import { cookies } from "next/headers";
 import { safeNext } from "@/lib/utils";
 import { SESSION_COOKIE } from "@/server/auth";
 import { finishSignIn, PENDING_COOKIE } from "@/server/compte";
-import { addMember, createSpace, memberOf } from "@/server/db";
+import { addMember, createSpace, markJoined, memberOf } from "@/server/db";
 import { currentSessionToken, mediaSecret, SESSION_MAX_AGE } from "@/server/password";
 import { MAIN_SPACE, signSpace, SPACE_COOKIE, spaceSession } from "@/server/space";
 import { MEMBER_COOKIE } from "@/server/space-members";
+import { memberState } from "@/server/space-team";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,11 @@ export async function GET(req: Request) {
     // Espaces clients (METRI-72): the administrators of the Compte are Antoine ("main"); anyone else enters their
     // own space, made empty on their first visit. Nobody else ever sees Antoine's projects.
     const known = memberOf(person.email);
+    // An invitation (METRI-73) is used at the first sign-in, within its 7 days.
+    if (known && person.role !== "admin") {
+      if (memberState(known) === "expired") throw new Error("Ton invitation a expiré : demande à la personne qui t'a invité de la renvoyer.");
+      markJoined(known.email);
+    }
     let space = person.role === "admin" ? MAIN_SPACE : known?.spaceId;
     if (!space) {
       space = createSpace(person.name || person.email).id;

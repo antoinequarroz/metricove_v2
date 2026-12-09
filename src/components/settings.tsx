@@ -12,6 +12,7 @@ import { AccountsSection } from "./accounts";
 import { AudioSection, ModelSection } from "./audio-settings";
 import { CostSection } from "./cost-settings";
 import { MailSection } from "./mail-settings";
+import { MembersPanel, type PanelMember, type Rules } from "./members-panel";
 import { SpacesSection } from "./spaces-settings";
 import { StyleProfiles } from "./style-profiles";
 import { TregSection } from "./treg-settings";
@@ -65,7 +66,9 @@ function ClientSettings() {
       <header className="flex flex-wrap items-end gap-4 border-b border-line px-6 py-5 max-md:px-4">
         <div>
           <h1 className="font-display text-[30px] leading-none">Réglages</h1>
-          <p className="mt-1.5 text-[13px] text-ink-3">Ta session et l&apos;apparence. Les comptes, l&apos;IA et le serveur sont gérés par Metricove.</p>
+          <p className="mt-1.5 text-[13px] text-ink-3">
+            {space.role === "admin" ? "Ta session, les membres de ton espace et l'apparence." : "Ta session et l'apparence."} L&apos;IA et le serveur sont gérés par Metricove.
+          </p>
         </div>
       </header>
       <div className="scroll-thin flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
@@ -73,7 +76,10 @@ function ClientSettings() {
           <Group id="compte" title="Compte">
             <Section title="Ton espace" hint="Tes projets, tes comptes, tes médias et tes posts ne sont visibles que dans cet espace.">
               <div className="flex flex-wrap items-center gap-3 p-4">
-                <p className="min-w-0 flex-1 text-[14px] font-medium">{space.name || space.id}</p>
+                <p className="min-w-0 flex-1 text-[14px] font-medium">
+                  {space.name || space.id}
+                  <span className="mt-0.5 block text-[12.5px] font-normal text-ink-3">{ROLE_TEXT[space.role]}</span>
+                </p>
                 <Button type="button" variant="ghost" onClick={logout}>
                   <LogOut className="size-4" />
                   Se déconnecter
@@ -81,12 +87,62 @@ function ClientSettings() {
               </div>
             </Section>
           </Group>
+          {space.role === "admin" && (
+            <Group id="membres" title="Membres">
+              <ClientMembers />
+            </Group>
+          )}
           <Group id="apparence" title="Apparence">
             <ThemeSection />
           </Group>
         </div>
       </div>
     </>
+  );
+}
+
+const ROLE_TEXT = {
+  admin: "Admin : tu gères tout l'espace, ses réseaux et ses membres.",
+  createur: "Créateur : tu prépares les posts et lances les montages.",
+  valide: "Valide seulement : tu valides, commentes et lis.",
+} as const;
+
+/** A client admin's people (METRI-73): invitations, roles, and whether creators publish without a validation. */
+function ClientMembers() {
+  const [data, setData] = useState<{ members: PanelMember[]; rules: Rules; self?: string } | null>(null);
+  const [failed, setFailed] = useState("");
+  const load = () =>
+    fetch("/api/space/members")
+      .then(async (r) => {
+        const b = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(b.error ?? `Erreur ${r.status}`);
+        setData(b);
+      })
+      .catch((e: Error) => setFailed(e.message));
+  useEffect(() => {
+    void load();
+  }, []);
+  return (
+    <Section title="Qui entre dans ton espace" hint="Invite une personne avec son adresse : elle entre avec son Compte PostMelo. Son rôle décide ce qu'elle peut faire.">
+      <div className="p-4">
+        {!data ? (
+          <p className="text-[13px] text-ink-3">{failed ? `Illisible : ${failed}` : "Lecture…"}</p>
+        ) : (
+          <MembersPanel
+            label="Membres de ton espace"
+            api="/api/space/members"
+            members={data.members}
+            rules={data.rules}
+            self={data.self}
+            saveRules={async (r) => {
+              const res = await fetch("/api/space/members/rules", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(r) });
+              if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `Erreur ${res.status}`);
+            }}
+            onChanged={load}
+          />
+        )}
+      </div>
+    </Section>
   );
 }
 

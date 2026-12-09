@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { safeEqual, SESSION_COOKIE, validMediaSignature } from "./server/auth";
 import { currentSessionToken, mediaSecret } from "./server/password";
 import { ALL_SPACES, MAIN_SPACE, signSpace, SPACE_COOKIE, SPACE_HEADER, spaceSession, verifySpace, VIEW_COOKIE } from "./server/space";
-import { MEMBER_COOKIE, memberSpace } from "./server/space-members";
+import { MEMBER_COOKIE, memberRole, memberSpace } from "./server/space-members";
+import { type Role, ROLE_HEADER, roleRefusal, signRole } from "./server/roles";
 import { isWorkerRoute, WORKER_TOKEN_PREFIX, workerOfToken } from "./server/worker-tokens";
 
 /** Routes of the whole app, not of one space (METRI-72, first part): only Antoine's space reaches them. */
@@ -12,10 +13,13 @@ const MAIN_ONLY = /^\/(api\/(settings|mcp\/keys|hermes|accounts\/sync|montage\/r
  * Lets the request through, in a space (METRI-72): the route reads it from a header the middleware signs, and a
  * header sent by the browser itself is always removed. Without a space, the route decides (the MCP server).
  */
-function pass(req: NextRequest, space?: string) {
+function pass(req: NextRequest, space?: string, role: Role = "admin") {
   const headers = new Headers(req.headers);
   headers.delete(SPACE_HEADER);
+  headers.delete(ROLE_HEADER);
   if (space) headers.set(SPACE_HEADER, signSpace(space, mediaSecret()));
+  // Its role in that space (METRI-73), signed with the space; Antoine, his token and the render machines are admins.
+  if (space) headers.set(ROLE_HEADER, signRole(space, role, mediaSecret()));
   return NextResponse.next({ request: { headers } });
 }
 
@@ -61,7 +65,12 @@ export async function middleware(req: NextRequest) {
   if (cookie && space && space !== ALL_SPACES && email && memberSpace(email) === space && safeEqual(cookie, spaceSession(expected, space, email))) {
     // What is shared by the whole app stays Antoine's until each space has its own (réglages, clés, rushes du Mac…).
     if (MAIN_ONLY.test(req.nextUrl.pathname)) return NextResponse.json({ error: "Réservé au propriétaire de Metricove" }, { status: 403 });
-    return pass(req, space);
+    // What their role allows (METRI-73): checked here for every route, the routes check what depends on the body.
+    const role = memberRole(email);
+    const refused = roleRefusal(role, req.method, req.nextUrl.pathname);
+    if (refused === "page") return NextResponse.redirect(new URL("/a-valider", req.url));
+    if (refused) return NextResponse.json({ error: refused }, { status: 403 });
+    return pass(req, space, role);
   }
 
   if (req.nextUrl.pathname.startsWith("/api/")) return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
