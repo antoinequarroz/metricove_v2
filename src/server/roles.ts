@@ -34,8 +34,8 @@ export function verifyRole(value: string | null | undefined, space: string, secr
 
 const READ = new Set(["GET", "HEAD", "OPTIONS"]);
 
-/** Routes only an admin of the space reaches: its networks and its members. */
-const ADMIN_ONLY = /^\/api\/(accounts|space\/members)(\/|$)/;
+/** Routes only an admin of the space reaches: its networks, its members and its guided start (METRI-74). */
+const ADMIN_ONLY = /^\/api\/(accounts|space)(\/|$)/;
 
 /** What « valide seulement » may write: a decision on a post, notes on an edit, leaving. */
 const VALIDATOR_WRITES: [string, RegExp][] = [
@@ -47,7 +47,7 @@ const VALIDATOR_WRITES: [string, RegExp][] = [
 ];
 
 /** Pages a « valide seulement » never opens (the app sends them to « À valider »). */
-const VALIDATOR_PAGES = /^\/(videos\/(studio|ressources)|accounts)(\/|$)/;
+const VALIDATOR_PAGES = /^\/(videos\/(studio|ressources)|accounts|bienvenue)(\/|$)/;
 
 /**
  * Whether a role may make this request, by method and path; the routes check what depends on the body (the action

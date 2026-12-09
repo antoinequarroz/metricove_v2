@@ -1,7 +1,7 @@
 "use client";
 
 import { postMediaIds } from "@/lib/formats";
-import { CalendarDays, Clapperboard, FolderKanban, BarChart3, Settings, Search, Plus, Compass, ListChecks } from "lucide-react";
+import { CalendarDays, Clapperboard, FolderKanban, BarChart3, Settings, Search, Plus, Compass, ListChecks, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -169,6 +169,7 @@ function Sidebar({ suite }: { suite: SuiteApp[] }) {
       </div>
 
       <nav className="flex flex-col gap-px">
+        <StartLink active={pathname.startsWith("/bienvenue")} />
         {NAV.map(({ href, label, Icon, soon, countKey }) => {
           const active = !soon && pathname.startsWith(href);
           return (
@@ -269,6 +270,27 @@ function Sidebar({ suite }: { suite: SuiteApp[] }) {
 
 /** Posts that failed for good (no automatic retry left): a red line on every page until they are dealt with. */
 /** Antoine looking at a client's space (METRI-72): always said, with the way back. */
+/** L'accueil guidé d'un espace client (METRI-74), dans le menu tant qu'il n'est ni fini ni masqué. */
+function StartLink({ active }: { active: boolean }) {
+  const o = useStore((s) => s.space.onboarding);
+  if (!o || o.hidden || (o.complete && !active)) return null;
+  return (
+    <Link
+      href="/bienvenue"
+      className={cn(
+        "group mb-1 flex h-8 items-center gap-2.5 rounded-lg px-2 text-[13.5px] transition-colors duration-150",
+        active ? "bg-surface font-medium text-ink shadow-card" : "text-ink-2 hover:bg-ink/[0.04] hover:text-ink",
+      )}
+    >
+      <Sparkles className="size-4 text-accent" strokeWidth={2} />
+      Bien démarrer
+      <span className="tabular ml-auto rounded-full bg-accent-soft px-1.5 text-[11px] font-medium text-accent">
+        {o.progress}/{o.total}
+      </span>
+    </Link>
+  );
+}
+
 function SpaceBanner() {
   const space = useStore((s) => s.space);
   const [leaving, setLeaving] = useState(false);

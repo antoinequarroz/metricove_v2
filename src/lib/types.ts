@@ -173,6 +173,8 @@ export type AppState = {
     email?: string;
     /** Whether a creator's post goes out without a validation. */
     creatorsPublish: boolean;
+    /** The guided start of a client space (METRI-74), for its admins: steps done or skipped, out of `total`. */
+    onboarding?: { progress: number; total: number; complete: boolean; hidden: boolean };
   };
 };
 
