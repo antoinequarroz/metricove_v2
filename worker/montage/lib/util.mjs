@@ -236,10 +236,34 @@ const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[()][A-Za-z0-9]|\x1b[=>]/g;
  * comptent) ; sinon seuls ses derniers 100 à 200 Ko (le message d'erreur est à la fin). Chaque flux est décodé par un
  * seul StringDecoder : une lettre accentuée coupée entre deux morceaux du tube reste entière (pas de « � »).
  */
+/**
+ * Fils de ffmpeg (METRI-71) : dans le cloud (MONTAGE_CLOUD=1), le conteneur n'a que 2 cœurs et 3 Go, mais ffmpeg voit
+ * tous les cœurs du VPS et ouvre un fil de décodage (avec ses images en mémoire) par cœur, pour chaque fichier ouvert.
+ * Le rendu final d'un face cam (base, habillage ProRes 4444, B-roll) a ainsi été tué par le noyau (oom_kill).
+ * MONTAGE_FFMPEG_THREADS (défaut : 2 dans le cloud, rien sur le Mac) borne chaque entrée, l'encodeur et les filtres.
+ */
+export const FFMPEG_THREADS = Math.max(0, Math.floor(Number(process.env.MONTAGE_FFMPEG_THREADS ?? (process.env.MONTAGE_CLOUD === "1" ? 2 : 0)) || 0));
+
+/** Les arguments de ffmpeg avec `n` fils au plus : avant chaque « -i », avant la sortie (le dernier argument), et 1 fil par graphe de filtres. */
+export function ffmpegArgs(args, n = FFMPEG_THREADS) {
+  if (!n || args.length < 2 || args.includes("-threads")) return args;
+  const t = ["-threads", String(n)];
+  const out = ["-filter_threads", "1", "-filter_complex_threads", "1"];
+  args.forEach((a, i) => {
+    if (a === "-i" || i === args.length - 1) out.push(...t);
+    out.push(a);
+  });
+  return out;
+}
+
+/** Le message d'un enfant tué par un signal (« (null) » ne disait rien) : SIGKILL sans arrêt demandé, c'est le plus souvent la mémoire. */
+export const killedBy = (sig) => `tué par ${sig}${sig === "SIGKILL" ? " : mémoire probablement insuffisante" : ""}`;
+
 export function run(cmd, args, { cwd, input, quiet = true, env, binary = false, stderr = false, timeoutMs, signal, onLine, codes = [], keep } = {}) {
   return new Promise((res, rej) => {
     if (signal?.aborted) return rej(abortError(cmd, signal));
     const guarded = !!(timeoutMs || signal);
+    if (cmd === "ffmpeg") args = ffmpegArgs(args);
     const p = spawn(cmd, args, { cwd, env: { ...process.env, ...scopedEnv(cmd), ...env }, ...(guarded ? { detached: true } : {}) });
     if (guarded && p.pid) groups.add(p.pid);
     const chunks = []; let err = ""; let size = 0;
@@ -279,7 +303,7 @@ export function run(cmd, args, { cwd, input, quiet = true, env, binary = false, 
       feed(text, "stderr");
     });
     p.on("error", (e) => { clearTimeout(timer); groups.delete(p.pid); rej(e); });
-    p.on("close", (code) => {
+    p.on("close", (code, sig) => {
       clearTimeout(timer); clearTimeout(killTimer);
       signal?.removeEventListener("abort", onAbort);
       groups.delete(p.pid);
@@ -299,8 +323,8 @@ export function run(cmd, args, { cwd, input, quiet = true, env, binary = false, 
       let detail = err.trim();
       if (!detail) { try { detail = JSON.parse(String(out)).result || ""; } catch { detail = String(out).trim(); } }
       if (/OAuth|authenticate|login/i.test(detail)) detail = `Claude Code n'est plus connecté sur le Mac (${detail}). Ouvrez un Terminal, lancez « claude » puis /login.`;
-      const e = new Error(`${cmd.split("/").pop()} a échoué (${code}) : ${detail.slice(-800)}`);
-      e.exitCode = code; e.output = out; e.stderr = err;
+      const e = new Error(`${cmd.split("/").pop()} a échoué (${code === null && sig ? killedBy(sig) : code}) : ${detail.slice(-800)}`);
+      e.exitCode = code; e.signal = sig ?? undefined; e.output = out; e.stderr = err;
       rej(e);
     });
     // Un enfant qui sort avant d'avoir tout lu (EPIPE) ne fait pas tomber le worker.
