@@ -503,7 +503,7 @@ export function VideoReview({ job, worker, refresh }: { job: MontageJob; worker:
         <div className="flex items-center gap-3 rounded-xl border border-ok/40 bg-ok/8 px-4 py-2.5 text-[13px]">
           <Check className="size-4 text-ok" />
           <span className="flex-1">La vidéo est dans ta bibliothèque. Programme-la sur tes comptes quand tu veux.</span>
-          <Link href="/videos" className="font-medium text-accent">
+          <Link href="/videos" className="font-medium text-accent-text">
             Voir la bibliothèque
           </Link>
         </div>
@@ -534,7 +534,7 @@ export function VideoReview({ job, worker, refresh }: { job: MontageJob; worker:
         <span className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-accent bg-accent-soft pr-1 pl-0.5 text-[12px] font-medium">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={cover.url} alt="" className="h-6 w-auto rounded-md" />
-          <button onClick={() => seek(cover.t)} className="tabular font-mono hover:text-accent" title="Aller à cette image">
+          <button onClick={() => seek(cover.t)} className="tabular font-mono hover:text-accent-text" title="Aller à cette image">
             {fmtSec(cover.t)}
           </button>
           <button onClick={() => (URL.revokeObjectURL(cover.url), setCover(null))} aria-label="Retirer la couverture" className="press grid size-5 place-items-center rounded-md text-ink-3 hover:text-ink">
@@ -588,9 +588,9 @@ export function VideoReview({ job, worker, refresh }: { job: MontageJob; worker:
           </div>
         ) : !version || !draft || !video ? (
           <div className="m-6 rounded-2xl border border-dashed border-line-strong px-6 py-12 text-center text-[13px] text-ink-3">
-            <Sparkles className="mx-auto mb-2 size-5 text-accent" />
+            <Sparkles className="mx-auto mb-2 size-5 text-accent-text" />
             {job.status === "failed" ? "Aucune version à montrer." : "Ton Mac fabrique la vidéo. Elle arrive ici dès qu'elle est prête : tu pourras la retoucher avant de la valider."}
-            <Link href={`/videos/studio/anime?reel=${encodeURIComponent(job.id)}`} className="mt-3 block font-medium text-accent">
+            <Link href={`/videos/studio/anime?reel=${encodeURIComponent(job.id)}`} className="mt-3 block font-medium text-accent-text">
               Suivre la génération dans le Studio
             </Link>
           </div>
@@ -662,7 +662,7 @@ export function VideoReview({ job, worker, refresh }: { job: MontageJob; worker:
                 {tab === "claude" && (
                   <div className="rounded-xl border border-line bg-surface p-3">
                     <p className="mb-2 flex items-center gap-1.5 text-[12.5px] font-medium">
-                      <MessageSquareText className="size-3.5 text-accent" /> Demander une modification à Claude
+                      <MessageSquareText className="size-3.5 text-accent-text" /> Demander une modification à Claude
                     </p>
                     <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[12px]">
                       {range ? (
@@ -702,7 +702,7 @@ export function VideoReview({ job, worker, refresh }: { job: MontageJob; worker:
                                 <PenLine className="size-3.5" />
                               </span>
                             )}
-                            <button onClick={() => seek(m.t)} className="tabular shrink-0 font-mono text-[11px] text-ink-3 hover:text-accent">
+                            <button onClick={() => seek(m.t)} className="tabular shrink-0 font-mono text-[11px] text-ink-3 hover:text-accent-text">
                               {fmtSec(m.t)}
                             </button>
                             <input
@@ -748,7 +748,7 @@ export function VideoReview({ job, worker, refresh }: { job: MontageJob; worker:
                 {version.notes && tab === "claude" && (
                   <div className="rounded-xl border border-line bg-surface-2/60 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-ink-2">
                     <p className="mb-0.5 flex items-center gap-1.5 font-medium text-ink">
-                      <Sparkles className="size-3.5 text-accent" /> {version.by === "claude" ? (version.n === versions[0]?.n ? "À savoir sur cette version" : "Ce que Claude a changé") : "Modifié à la main"}
+                      <Sparkles className="size-3.5 text-accent-text" /> {version.by === "claude" ? (version.n === versions[0]?.n ? "À savoir sur cette version" : "Ce que Claude a changé") : "Modifié à la main"}
                     </p>
                     {/* Under the request to Claude (the main tool, in view at 1280×720 even after long notes): three lines, the rest on « Plus ». */}
                     <Clamp key={version.n} text={version.notes} />
@@ -776,7 +776,7 @@ export function VideoReview({ job, worker, refresh }: { job: MontageJob; worker:
                 {tab === "sound" && (
                   <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-3 text-[13px]">
                     <p className="flex items-center gap-1.5 text-[12.5px] font-medium">
-                      <Music className="size-3.5 text-accent" /> Musique
+                      <Music className="size-3.5 text-accent-text" /> Musique
                     </p>
                     <Toggle label="Mettre une musique de ton dossier sous la vidéo" checked={draft.music} onChange={(music) => edit({ ...draft, music })} />
                     <label className="flex items-center gap-2 text-[12px] text-ink-2">

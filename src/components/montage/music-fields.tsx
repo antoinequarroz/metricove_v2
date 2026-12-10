@@ -96,7 +96,7 @@ export function MusicFields({
         <button type="button" disabled={disabled || !canCompose} onClick={() => {
             setAsking(true);
             if (!prompt && media?.musicStyle) setPrompt(media.musicStyle);
-          }} title={canCompose ? undefined : "Ajoute une clé ElevenLabs ou Google dans Réglages → Voix et musique"} className="press flex items-center gap-1.5 self-start rounded-md px-1.5 py-1 text-[12px] text-accent hover:bg-accent-soft/50 disabled:text-ink-3 disabled:opacity-60">
+          }} title={canCompose ? undefined : "Ajoute une clé ElevenLabs ou Google dans Réglages → Voix et musique"} className="press flex items-center gap-1.5 self-start rounded-md px-1.5 py-1 text-[12px] text-accent-text hover:bg-accent-soft/50 disabled:text-ink-3 disabled:opacity-60">
           <Music className="size-3.5" /> Composer une musique pour cette vidéo
         </button>
       ) : (

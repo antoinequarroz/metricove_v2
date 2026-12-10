@@ -713,7 +713,7 @@ function ThemeSection() {
               theme === key ? "border-accent bg-accent-soft" : "border-line-strong hover:bg-surface-2",
             )}
           >
-            <Icon className={cn("size-5", theme === key ? "text-accent" : "text-ink-3")} />
+            <Icon className={cn("size-5", theme === key ? "text-accent-text" : "text-ink-3")} />
             <span className="text-[13.5px] font-medium">{label}</span>
             <span className="text-[11.5px] text-ink-3 max-sm:hidden">{hint}</span>
           </button>
@@ -1004,7 +1004,7 @@ function Choice({ label, detail, selected, disabled, onSelect }: { label: string
         selected ? "bg-accent-soft" : "hover:bg-ink/[0.04]",
       )}
     >
-      <span className={cn("grid size-4 shrink-0 place-items-center rounded-full border transition-colors duration-150", selected ? "border-accent bg-accent text-white" : "border-line-strong")}>
+      <span className={cn("grid size-4 shrink-0 place-items-center rounded-full border transition-colors duration-150", selected ? "border-accent bg-accent text-accent-ink" : "border-line-strong")}>
         {selected && <Check className="size-2.5" strokeWidth={3} />}
       </span>
       <span className="min-w-0">
@@ -1029,7 +1029,7 @@ function InfoSection({ overview }: { overview: Overview | null }) {
       title="Serveur"
       hint={
         <>
-          Lu dans le fichier .env du serveur. Les comptes se gèrent plus haut, dans <Link href="#comptes" className="font-medium text-accent">Comptes et connexions</Link>.
+          Lu dans le fichier .env du serveur. Les comptes se gèrent plus haut, dans <Link href="#comptes" className="font-medium text-accent-text">Comptes et connexions</Link>.
         </>
       }
     >

@@ -96,7 +96,7 @@ export function MacStatus({ mac, worker, target, legacy }: { mac: MacState; work
       <>
         <Commands text={nb(`${mac.version ? `Programme du Mac trop ancien (${mac.version}, il faut ${VIDEO_WORKER}).` : `Programme du Mac de version inconnue : il faut ${VIDEO_WORKER} pour les vidéos.`} ${OLD_STEPS}`)} />{" "}
         {legacy && (
-          <Link href={legacy} className="font-medium text-accent underline-offset-2 hover:underline">
+          <Link href={legacy} className="font-medium text-accent-text underline-offset-2 hover:underline">
             Ancien éditeur par scènes
           </Link>
         )}
@@ -231,7 +231,7 @@ export function PhaseTrack({ job, compact }: { job: MontageJob; compact?: boolea
           <li key={l.key} className={cn("flex flex-wrap items-center gap-x-2 text-[12.5px]", active ? "font-medium text-ink" : finished ? "text-ink-2" : "text-ink-3")}>
             <span className="grid size-4 shrink-0 place-items-center">
               {active ? (
-                <Loader2 className={cn("size-3.5 text-accent", SPIN)} />
+                <Loader2 className={cn("size-3.5 text-accent-text", SPIN)} />
               ) : finished ? (
                 <Check className="size-3.5 text-ok transition-[opacity,transform] duration-160 ease-[var(--ease-out)] starting:scale-90 starting:opacity-0" />
               ) : (
@@ -315,7 +315,7 @@ export function CompactRun({ job, now, onStop, busy }: { job: MontageJob; now: n
   const info = useRunInfo(job, now);
   return (
     <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-line bg-surface px-3 py-1.5">
-      <Loader2 className={cn("size-3.5 shrink-0 text-accent", SPIN)} />
+      <Loader2 className={cn("size-3.5 shrink-0 text-accent-text", SPIN)} />
       <div className="min-w-0">
         {/* Read out when the phase changes, not the percent beside it (which moves every few seconds). */}
         <p className="truncate text-[12.5px] font-medium" aria-live="polite">{job.status === "queued" ? "En attente" : info.title}</p>
@@ -520,7 +520,7 @@ export function Clamp({ text }: { text: string }) {
     <div>
       <p className={cn("text-[12px] leading-relaxed whitespace-pre-line text-ink-2", !open && "line-clamp-3")}>{text}</p>
       {long && (
-        <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="press mt-0.5 text-[12px] font-medium text-accent">
+        <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="press mt-0.5 text-[12px] font-medium text-accent-text">
           {open ? "Moins" : "Plus"}
         </button>
       )}
@@ -640,7 +640,7 @@ export function FailedBanner({ error, ask, jobId, onRegenerate, busy }: { error:
       {ask === "edit" && <p className="mt-1 text-[12px] leading-relaxed font-medium text-ink">{nb("Tes modifications à la main n'ont pas été gardées : refais-les dans la retouche.")}</p>}
       <p className={cn("mt-1 text-[12px] leading-relaxed whitespace-pre-line text-ink-2", !more && "line-clamp-2")}>{cause}</p>
       {long && (
-        <button onClick={() => setMore((m) => !m)} aria-expanded={more} className="press mt-0.5 text-[12px] font-medium text-accent">
+        <button onClick={() => setMore((m) => !m)} aria-expanded={more} className="press mt-0.5 text-[12px] font-medium text-accent-text">
           {more ? "Moins de détails" : "Détails"}
         </button>
       )}
@@ -734,7 +734,7 @@ export function ErrorCard({ error, onRetry, onEdit, busy }: { error?: string; on
         </p>
         <p className="mt-1.5 text-[12.5px] leading-relaxed whitespace-pre-line text-ink-2">{more ? cause : short}</p>
         {cause.length > 300 && (
-          <button onClick={() => setMore((m) => !m)} className="press mt-1 text-[12px] font-medium text-accent">
+          <button onClick={() => setMore((m) => !m)} className="press mt-1 text-[12px] font-medium text-accent-text">
             {more ? "Moins de détails" : "Détails"}
           </button>
         )}

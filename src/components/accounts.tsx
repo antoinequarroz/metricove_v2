@@ -72,7 +72,7 @@ export function AccountsSection({ delay = 0 }: { delay?: number }) {
       </div>
       <p className="mt-1.5 text-[13px] text-ink-3">
         Tes réseaux sociaux et leur état. Pour les regrouper par marque ou par client, va dans{" "}
-        <Link href="/projets" className="font-medium text-accent">
+        <Link href="/projets" className="font-medium text-accent-text">
           Projets
         </Link>
         .
@@ -91,7 +91,7 @@ export function AccountsSection({ delay = 0 }: { delay?: number }) {
               </p>
             </div>
             {isPostiz && publisher.ready && serviceUrl && (
-              <a href={serviceUrl} target="_blank" rel="noreferrer" className="press inline-flex items-center gap-1 text-[12.5px] font-medium text-accent">
+              <a href={serviceUrl} target="_blank" rel="noreferrer" className="press inline-flex items-center gap-1 text-[12.5px] font-medium text-accent-text">
                 Ouvrir {service} <ExternalLink className="size-3.5" />
               </a>
             )}

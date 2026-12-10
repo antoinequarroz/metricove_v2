@@ -310,7 +310,7 @@ function BeatCard({
           {b.cut ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
         </button>
         {at ? (
-          <button onClick={() => (onSelect(b.id), onSeek?.(at.start + 0.05))} disabled={!onSeek} className="flex min-w-0 items-center gap-1.5 text-left hover:text-accent disabled:hover:text-ink-3" title="Aller à ce temps fort">
+          <button onClick={() => (onSelect(b.id), onSeek?.(at.start + 0.05))} disabled={!onSeek} className="flex min-w-0 items-center gap-1.5 text-left hover:text-accent-text disabled:hover:text-ink-3" title="Aller à ce temps fort">
             <span className="tabular shrink-0 font-mono">
               {at.index + 1} · {fmtT(at.start)}
             </span>
@@ -324,7 +324,7 @@ function BeatCard({
         )}
         {custom && !b.cut && (
           <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent-soft px-2 py-px font-medium text-ink" title="Une animation sur mesure joue sur ce temps fort">
-            <Sparkles className="size-3 text-accent" /> sur mesure
+            <Sparkles className="size-3 text-accent-text" /> sur mesure
           </span>
         )}
         {changed && <span className="size-1.5 shrink-0 rounded-full bg-warn" title="Modifié à la main" />}
@@ -497,7 +497,7 @@ function Moments({ video, fates, placed, disabled, onMoment, onSeek }: { video: 
   return (
     <section className="mt-1 rounded-xl border border-line bg-surface-2/50 p-3">
       <p className="mb-2 flex items-center gap-1.5 text-[12.5px] font-medium">
-        <Sparkles className="size-3.5 text-accent" /> Animations sur mesure
+        <Sparkles className="size-3.5 text-accent-text" /> Animations sur mesure
       </p>
       <ul className="flex flex-col gap-2">
         {video.moments.map((m) => {
@@ -509,7 +509,7 @@ function Moments({ video, fates, placed, disabled, onMoment, onSeek }: { video: 
               <p className="text-[12.5px] leading-snug text-ink">{m.brief || "Animation sans description"}</p>
               {fate && <p className="mt-1 rounded-md bg-warn/10 px-2 py-1 text-[11.5px] leading-snug text-ink-2">{nb(fate.text)}</p>}
               <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-ink-3">
-                <button onClick={() => start !== undefined && onSeek?.(start + 0.05)} disabled={start === undefined || !onSeek} className="hover:text-accent disabled:hover:text-ink-3">
+                <button onClick={() => start !== undefined && onSeek?.(start + 0.05)} disabled={start === undefined || !onSeek} className="hover:text-accent-text disabled:hover:text-ink-3">
                   {m.from === m.to ? name(m.from) : `${name(m.from)} → ${name(m.to)}`}
                 </button>
                 <span className="ml-auto" />

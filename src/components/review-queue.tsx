@@ -658,7 +658,7 @@ function ReviewDetail({
           <div className="flex flex-wrap items-center gap-2">
             {slot && (slotDiffers || late) && (
               <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-line bg-surface-2/50 px-3 py-2 text-[12.5px]">
-                <TrendingUp className="size-3.5 shrink-0 text-accent" />
+                <TrendingUp className="size-3.5 shrink-0 text-accent-text" />
                 <p className="min-w-0 flex-1">
                   <span className="font-medium">Meilleur créneau : {fmt(slot.at, "EEEE d MMMM 'à' HH:mm")}</span>
                   <span className="block text-[12px] text-ink-3">{slot.reason}</span>
@@ -720,7 +720,7 @@ function ReviewDetail({
                             onClick={() => setRemakeStyle(st.id)}
                             className="flex h-8 items-center gap-2 rounded-lg px-2.5 text-[13px] outline-none data-[highlighted]:bg-ink/5"
                           >
-                            <Check className={cn("size-3.5 text-accent", st.id !== chosenStyle && "invisible")} strokeWidth={2.4} />
+                            <Check className={cn("size-3.5 text-accent-text", st.id !== chosenStyle && "invisible")} strokeWidth={2.4} />
                             {st.name}
                           </Menu.Item>
                         ))}
@@ -859,7 +859,7 @@ function IdeaNote({ idea }: { idea: NonNullable<NonNullable<Post["review"]>["ide
   const studio = idea.format === "facecam" ? `/videos/studio${q}` : undefined;
   return (
     <div className="mt-4 flex max-w-[68ch] items-start gap-2.5 rounded-lg border border-line bg-surface-2/50 px-3 py-2.5 text-[13px]">
-      <Lightbulb className="mt-0.5 size-3.5 shrink-0 text-accent" />
+      <Lightbulb className="mt-0.5 size-3.5 shrink-0 text-accent-text" />
       <div className="min-w-0 flex-1">
         <p className="font-medium">{idea.text}</p>
         <p className="mt-0.5 text-[12.5px] text-ink-3">

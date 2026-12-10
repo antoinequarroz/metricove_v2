@@ -184,8 +184,8 @@ type StatusLook = { label: string; dot: string; text: string; icon: LucideIcon; 
 export const STATUS_META: Record<PostStatus, StatusLook> = {
   draft: { label: "Brouillon", dot: "bg-ink-3", text: "text-ink-2", icon: PenLine },
   review: { label: "À valider", dot: "bg-review", text: "text-review", icon: Eye },
-  scheduled: { label: "Programmé", dot: "bg-accent", text: "text-accent", icon: Clock },
-  publishing: { label: "Publication…", dot: "bg-accent animate-pulse", text: "text-accent", icon: LoaderCircle, spin: true },
+  scheduled: { label: "Programmé", dot: "bg-accent", text: "text-accent-text", icon: Clock },
+  publishing: { label: "Publication…", dot: "bg-accent animate-pulse", text: "text-accent-text", icon: LoaderCircle, spin: true },
   published: { label: "Publié", dot: "bg-ok", text: "text-ok", icon: Check },
   failed: { label: "Échec", dot: "bg-danger", text: "text-danger", icon: TriangleAlert },
 };

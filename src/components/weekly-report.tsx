@@ -83,7 +83,7 @@ export function WeeklyReportView({ report: r, weeksBack }: { report: WeeklyRepor
             <ol className="flex flex-col divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-card">
               {r.advice.map((a, i) => (
                 <li key={a} className="flex gap-3 px-4 py-3 text-[14px] leading-snug">
-                  <span className="tabular flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[12px] font-semibold text-accent">{i + 1}</span>
+                  <span className="tabular flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[12px] font-semibold text-accent-text">{i + 1}</span>
                   <span className="min-w-0 pt-0.5">{a}</span>
                 </li>
               ))}

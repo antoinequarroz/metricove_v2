@@ -78,7 +78,7 @@ export function ProjectBudget({ projectId }: { projectId: string }) {
           <span className="font-semibold">{fmtChf(p.chf)}</span>
           {p.budget ? <span className="text-ink-3"> sur {fmtChf(p.budget)}</span> : null}
         </p>
-        <Link href="/settings#couts" className="ml-auto text-[12.5px] font-medium text-accent">
+        <Link href="/settings#couts" className="ml-auto text-[12.5px] font-medium text-accent-text">
           {p.budget ? "Changer le budget" : "Fixer un budget"}
         </Link>
       </div>

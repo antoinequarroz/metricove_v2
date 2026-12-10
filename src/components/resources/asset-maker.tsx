@@ -76,7 +76,7 @@ export function AssetMaker({ kind, styles, styleRef, onDone }: { kind: AssetKind
     <div className="mb-4 flex flex-col gap-2">
       {!open ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5">
-          <Sparkles className="size-4 shrink-0 text-accent" />
+          <Sparkles className="size-4 shrink-0 text-accent-text" />
           <p className="min-w-0 flex-1 text-[12.5px] text-ink-2">
             {kind === "sfx" ? "Il te manque un son ? Décris-le, ton Mac le fabrique et le range dans le style." : "Il te manque une image ? Décris-la, Claude la dessine aux couleurs du style et la range dedans."}
           </p>
@@ -88,7 +88,7 @@ export function AssetMaker({ kind, styles, styleRef, onDone }: { kind: AssetKind
       ) : (
         <form onSubmit={send} className="rise flex flex-col gap-3 rounded-xl border border-accent/30 bg-accent-soft/30 p-3.5">
           <div className="flex items-center gap-2">
-            <Sparkles className="size-4 text-accent" />
+            <Sparkles className="size-4 text-accent-text" />
             <p className="min-w-0 flex-1 text-[13px] font-medium">{kind === "sfx" ? "Nouveaux bruitages" : "Nouvelles illustrations"}</p>
             <button type="button" onClick={() => setOpen(false)} aria-label="Fermer" className="press grid size-7 place-items-center rounded-md text-ink-3 hover:bg-ink/5 hover:text-ink">
               <X className="size-4" />

@@ -78,7 +78,7 @@ export function JobProgress({ job, worker, onCancel, cancelLabel = "Annuler", cl
     <div className={cn("flex flex-col gap-2.5 rounded-xl border border-line bg-surface-2/60 px-3.5 py-3", className)} role="status">
       <div className="flex items-center gap-2 text-[13px]">
         {/* Nothing moves while no machine can take it: no spinner, no bar. */}
-        {p.stuck ? <Laptop className="size-3.5 shrink-0 text-warn" /> : <Loader2 className={cn("size-3.5 shrink-0 text-accent", SPIN)} />}
+        {p.stuck ? <Laptop className="size-3.5 shrink-0 text-warn" /> : <Loader2 className={cn("size-3.5 shrink-0 text-accent-text", SPIN)} />}
         {/* Read out when the step changes, not the clock beside it. */}
         <span className="min-w-0 flex-1 font-medium text-pretty" aria-live="polite">
           {p.text}
@@ -118,7 +118,7 @@ export function JobLine({ job, worker, className, bar = true, tone = "light" }: 
   return (
     <div className={cn("flex min-w-0 flex-col gap-1.5 text-[12px]", className)} role="status">
       <p className="flex min-w-0 items-baseline gap-2">
-        {p.stuck ? <Laptop className="size-3 shrink-0 self-center text-warn" /> : <Loader2 className={cn("size-3 shrink-0 self-center text-accent", SPIN)} />}
+        {p.stuck ? <Laptop className="size-3 shrink-0 self-center text-warn" /> : <Loader2 className={cn("size-3 shrink-0 self-center text-accent-text", SPIN)} />}
         <span className={cn("min-w-0 flex-1 truncate", p.stuck ? "text-warn" : dark ? "text-white/75" : "text-ink-2")} title={p.text} aria-live="polite">
           {p.text}
         </span>

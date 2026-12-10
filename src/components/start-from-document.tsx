@@ -77,7 +77,7 @@ export function StartFromDocument({ project }: { project: Project }) {
   if (!open && !fresh)
     return (
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface px-3.5 py-2.5 shadow-card">
-        <Wand2 className="size-4 shrink-0 text-accent" />
+        <Wand2 className="size-4 shrink-0 text-accent-text" />
         <p className="min-w-0 flex-1 text-[12.5px] text-ink-2">Un nouveau brand book ou une nouvelle stratégie ? Claude peut tout reprendre d&apos;un seul document.</p>
         <Button size="sm" onClick={() => setOpen(true)}>
           Repartir d&apos;un document
@@ -88,7 +88,7 @@ export function StartFromDocument({ project }: { project: Project }) {
   return (
     <section className="rise flex flex-col gap-3 rounded-xl border border-accent/30 bg-surface p-4 shadow-card">
       <div className="flex items-start gap-3">
-        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent-text">
           <Wand2 className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
@@ -195,7 +195,7 @@ function StartReview({ project, job, result, list, onDone }: { project: Project;
   return (
     <section className="rise flex flex-col gap-4 rounded-xl border border-accent/30 bg-accent-soft/30 p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Sparkles className="size-4 text-accent" />
+        <Sparkles className="size-4 text-accent-text" />
         <h2 className="min-w-0 flex-1 truncate text-[14px] font-semibold">Claude a lu « {name} »</h2>
         <Found ok={result.found.charte} yes="Charte trouvée" no="Charte déduite" />
         <Found ok={result.found.strategy} yes="Stratégie trouvée" no="Pas de stratégie" />
@@ -282,7 +282,7 @@ function StartReview({ project, job, result, list, onDone }: { project: Project;
                     <span className="flex items-center gap-1.5 text-[13px] font-medium">
                       <span className="size-2.5 shrink-0 rounded-full" style={{ background: s.accent }} />
                       <span className="truncate">{s.name}</span>
-                      {on && <Check className="ml-auto size-3.5 shrink-0 text-accent" />}
+                      {on && <Check className="ml-auto size-3.5 shrink-0 text-accent-text" />}
                     </span>
                     <span className="line-clamp-3 text-[11.5px] leading-snug text-ink-3">{s.brief}</span>
                     {again && <span className="text-[11px] text-ink-3">Existe déjà : mis à jour</span>}
@@ -304,7 +304,7 @@ function StartReview({ project, job, result, list, onDone }: { project: Project;
               const on = keep.ideas.includes(i);
               return (
                 <button key={i} type="button" onClick={() => flip("ideas", i)} aria-pressed={on} className={cn("press flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-left text-[12px]", on ? "border-accent/40 bg-surface text-ink" : "border-line-strong text-ink-3 line-through decoration-ink-3/50")}>
-                  {on ? <Check className="size-3 shrink-0 text-accent" /> : <Lightbulb className="size-3 shrink-0" />}
+                  {on ? <Check className="size-3 shrink-0 text-accent-text" /> : <Lightbulb className="size-3 shrink-0" />}
                   <span className="truncate">{i}</span>
                 </button>
               );
@@ -342,7 +342,7 @@ function Part({ title, icon, on, onChange, disabled, children }: { title: string
     <div className={cn("flex min-w-0 flex-col gap-2 rounded-xl border bg-surface p-3 transition-opacity duration-150", active ? "border-line-strong" : "border-line", !active && "opacity-60")}>
       <label className={cn("flex items-center gap-2 text-[12.5px] font-medium", disabled ? "cursor-default" : "cursor-pointer")}>
         <input type="checkbox" checked={active} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="size-4 shrink-0 accent-[var(--accent)]" />
-        <span className="text-accent">{icon}</span>
+        <span className="text-accent-text">{icon}</span>
         {title}
       </label>
       {children}

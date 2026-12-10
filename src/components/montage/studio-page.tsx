@@ -432,7 +432,7 @@ export function StudioPage() {
                           ))}
                         </select>
                       )}
-                      <button onClick={() => setMirror((m) => !m)} className={cn("press inline-flex items-center gap-1.5 rounded-lg px-2 py-1", mirror ? "bg-accent-soft text-accent" : "text-ink-2")}>
+                      <button onClick={() => setMirror((m) => !m)} className={cn("press inline-flex items-center gap-1.5 rounded-lg px-2 py-1", mirror ? "bg-accent-soft text-accent-text" : "text-ink-2")}>
                         <FlipHorizontal2 className="size-3.5" /> Miroir
                       </button>
                     </div>
@@ -443,7 +443,7 @@ export function StudioPage() {
                           setVoice((v) => !v);
                         }}
                         title="Le texte avance quand tu parles"
-                        className={cn("press inline-flex items-center gap-1.5 rounded-lg px-2 py-1 @max-3xs/set:self-start", voice ? "bg-accent-soft text-accent" : "text-ink-2")}
+                        className={cn("press inline-flex items-center gap-1.5 rounded-lg px-2 py-1 @max-3xs/set:self-start", voice ? "bg-accent-soft text-accent-text" : "text-ink-2")}
                       >
                         <Mic className="size-3.5" /> Suivre ma voix
                       </button>
@@ -481,7 +481,7 @@ export function StudioPage() {
                   className="h-9 min-w-0 flex-1 rounded-lg border border-line-strong bg-surface px-3 text-[13px] outline-none focus:border-accent/60"
                 />
                 <Button onClick={askClaude} disabled={!idea.trim() || !!scriptJob}>
-                  {scriptJob ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4 text-accent" />}
+                  {scriptJob ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4 text-accent-text" />}
                   Claude
                 </Button>
               </div>
@@ -511,7 +511,7 @@ export function StudioPage() {
                       title={j.script}
                       className="press max-w-full shrink-0 truncate rounded-full border border-line-strong bg-surface px-2.5 py-0.5 text-[11.5px] text-ink-2 hover:text-ink lg:max-w-56"
                     >
-                      <Sparkles className="mr-1 inline size-3 text-accent" />
+                      <Sparkles className="mr-1 inline size-3 text-accent-text" />
                       {j.title}
                     </button>
                   ))}

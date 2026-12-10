@@ -69,7 +69,7 @@ export function StyleRules({ job, notes }: { job: MontageJob; notes: ReviewNote[
     <div className="rounded-xl border border-line bg-surface p-3 text-[12.5px]">
       <div className="flex flex-wrap items-center gap-2">
         <span className="flex items-center gap-1.5 font-medium">
-          <BookPlus className="size-3.5 text-accent" /> Garder ces retours pour la suite
+          <BookPlus className="size-3.5 text-accent-text" /> Garder ces retours pour la suite
         </span>
         {task && task.status !== "done" && <JobStatus job={task} />}
         <span className="ml-auto" />

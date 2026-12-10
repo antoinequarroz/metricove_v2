@@ -197,7 +197,7 @@ function SpaceRow({ space, spaces, onChanged }: { space: Space; spaces: Space[];
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-2 text-[14px] font-medium">
               <span className="truncate">{space.name}</span>
-              {space.main && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">Ton espace</span>}
+              {space.main && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent-text">Ton espace</span>}
             </p>
             <p className="mt-0.5 text-[12.5px] text-ink-3">
               {plural(space.projects.length, "projet")} · {plural(space.accounts, "compte")} · {plural(space.posts, "post")} · {plural(space.media, "média")}

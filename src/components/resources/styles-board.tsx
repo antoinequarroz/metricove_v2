@@ -280,7 +280,7 @@ function StyleCard({ project, style, items, fonts, on, onClick }: { project: Pro
     >
       <span className="flex min-w-0 items-center gap-2">
         <span className="truncate text-[14px] font-semibold">{style.name}</span>
-        {style.id === DEFAULT_STYLE && <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-px text-[10.5px] font-medium text-accent">par défaut</span>}
+        {style.id === DEFAULT_STYLE && <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-px text-[10.5px] font-medium text-accent-text">par défaut</span>}
       </span>
       <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-ink-3">
         <span className="flex -space-x-1">

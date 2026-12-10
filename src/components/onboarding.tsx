@@ -92,7 +92,7 @@ export function Onboarding() {
     return (
       <Shell>
         <p className="text-[14px] text-ink-2">L&apos;admin de ton espace le prépare. En attendant, tu peux regarder le calendrier.</p>
-        <Link href="/calendar" className="mt-3 inline-flex text-[13.5px] font-medium text-accent">
+        <Link href="/calendar" className="mt-3 inline-flex text-[13.5px] font-medium text-accent-text">
           Aller au calendrier
         </Link>
       </Shell>
@@ -124,7 +124,7 @@ export function Onboarding() {
 
       {state.complete && (
         <div className="rise flex flex-wrap items-center gap-3 rounded-xl border border-accent/25 bg-accent-soft px-4 py-3">
-          <Sparkles className="size-4 shrink-0 text-accent" />
+          <Sparkles className="size-4 shrink-0 text-accent-text" />
           <p className="min-w-0 flex-1 text-[13.5px]">Ton espace est prêt. Les étapes sautées restent ici, reprends-les quand tu veux.</p>
           <Button size="sm" variant="ghost" onClick={() => void put({ hidden: true }).then(() => window.location.assign("/calendar"))}>
             Masquer l&apos;accueil
@@ -207,7 +207,7 @@ function Step({
           <span className={cn("block text-[14px] font-medium", step.skipped && "text-ink-3")}>{meta.title}</span>
           <span className="block truncate text-[12.5px] text-ink-3">{meta.hint}</span>
         </span>
-        <span className={cn("shrink-0 text-[12px]", step.done ? "text-accent" : "text-ink-3")}>{step.done ? "Fait" : step.skipped ? "Sautée" : "À faire"}</span>
+        <span className={cn("shrink-0 text-[12px]", step.done ? "text-accent-text" : "text-ink-3")}>{step.done ? "Fait" : step.skipped ? "Sautée" : "À faire"}</span>
         <ChevronDown className={cn("size-4 shrink-0 text-ink-3 transition-transform duration-200", open && "rotate-180")} />
       </button>
       {open && (
@@ -314,7 +314,7 @@ function Needs({ what }: { what: string }) {
 function LinkButton({ href, done, Icon, children }: { href: string; done: boolean; Icon: typeof Compass; children: React.ReactNode }) {
   return (
     <Link href={href} className="press inline-flex h-9 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 text-[13px] font-medium shadow-card hover:bg-ink/[0.03]">
-      {done ? <Check className="size-3.5 text-accent" strokeWidth={2.6} /> : <Icon className="size-3.5 text-ink-3" />}
+      {done ? <Check className="size-3.5 text-accent-text" strokeWidth={2.6} /> : <Icon className="size-3.5 text-ink-3" />}
       {children}
       <ArrowRight className="size-3.5 text-ink-3" />
     </Link>
@@ -355,7 +355,7 @@ function SpaceStep({ state, put, refresh }: { state: State; put: (b: Record<stri
         Premier projet
         {state.project ? (
           <span className="flex h-9 items-center gap-2 text-[13.5px] font-normal text-ink">
-            <Check className="size-3.5 text-accent" strokeWidth={2.6} />
+            <Check className="size-3.5 text-accent-text" strokeWidth={2.6} />
             {state.project.name}
           </span>
         ) : (

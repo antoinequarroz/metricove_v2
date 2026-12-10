@@ -92,7 +92,7 @@ export function ReviewPage({ id }: { id: string }) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
         <p className="text-[15px] font-medium">Montage introuvable</p>
-        <Link href="/videos/montage" className="text-[13px] font-medium text-accent">
+        <Link href="/videos/montage" className="text-[13px] font-medium text-accent-text">
           Retour aux montages
         </Link>
       </div>
@@ -437,7 +437,7 @@ function Review({
         <div className={cn("flex items-center gap-3 rounded-xl border border-ok/40 bg-ok/8 text-[13px]", beside ? "px-3 py-2" : "px-4 py-2.5")}>
           <Check className="size-4 shrink-0 text-ok" />
           <span className="flex-1">La vidéo finale est dans ta bibliothèque. Programme-la sur tes comptes quand tu veux.</span>
-          <Link href="/videos" className="shrink-0 font-medium text-accent">
+          <Link href="/videos" className="shrink-0 font-medium text-accent-text">
             Voir la bibliothèque
           </Link>
         </div>
@@ -486,7 +486,7 @@ function Review({
         {!version ? (
           job.status !== "failed" && (
             <div className="m-6 rounded-2xl border border-dashed border-line-strong px-6 py-12 text-center text-[13px] text-ink-3 max-md:mx-4">
-              <Sparkles className="mx-auto mb-2 size-5 text-accent" />
+              <Sparkles className="mx-auto mb-2 size-5 text-accent-text" />
               Claude prépare une première proposition : transcription, choix des passages, sous-titres et recadrage.
             </div>
           )
@@ -624,7 +624,7 @@ function Review({
                     {view === "claude" && version.notes && (
                       <div className="rounded-xl border border-line bg-surface-2/60 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-ink-2">
                         <p className="mb-0.5 flex items-center gap-1.5 font-medium text-ink">
-                          <Sparkles className="size-3.5 text-accent" /> {version.by === "claude" ? "Ce que Claude a fait" : "Modifié à la main"}
+                          <Sparkles className="size-3.5 text-accent-text" /> {version.by === "claude" ? "Ce que Claude a fait" : "Modifié à la main"}
                         </p>
                         {version.notes}
                       </div>
@@ -702,7 +702,7 @@ function StatusLine({ job, worker }: { job: MontageJob; worker: Parameters<typeo
   const p = useJobProgress(job, { worker });
   return (
     <div className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-[12.5px]" role="status">
-      {p.stuck ? <Laptop className="size-3.5 shrink-0 text-warn" /> : <Loader2 className="size-3.5 shrink-0 animate-spin text-accent motion-reduce:animate-none" />}
+      {p.stuck ? <Laptop className="size-3.5 shrink-0 text-warn" /> : <Loader2 className="size-3.5 shrink-0 animate-spin text-accent-text motion-reduce:animate-none" />}
       <span className="min-w-0 truncate font-medium" title={p.text} aria-live="polite">
         {p.text}
       </span>
@@ -721,7 +721,7 @@ export function VersionChip({ v, on, onClick }: { v: MontageVersion; on: boolean
       className={cn("press inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium", on ? "border-accent bg-accent-soft text-ink" : "border-line-strong bg-surface text-ink-2")}
       title={v.by === "claude" ? "Proposée par Claude" : "Modifiée à la main"}
     >
-      {v.by === "claude" ? <Sparkles className="size-3 text-accent" /> : null}V{v.n}
+      {v.by === "claude" ? <Sparkles className="size-3 text-accent-text" /> : null}V{v.n}
       {!v.preview && <Loader2 className="size-3 animate-spin text-ink-3" />}
     </button>
   );

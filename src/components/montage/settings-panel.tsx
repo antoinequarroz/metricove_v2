@@ -18,7 +18,7 @@ export function SettingsPanel({ edl, onChange, tracks, media }: { edl: Edl; onCh
 
   return (
     <div className="flex flex-col gap-3">
-      <Section title="Accroche et fin" icon={<Megaphone className="size-3.5 text-accent" />}>
+      <Section title="Accroche et fin" icon={<Megaphone className="size-3.5 text-accent-text" />}>
         {hooks.length > 1 && (
           <div className="py-2">
             <p className="mb-1.5 text-[12.5px] font-medium">Accroches proposées par Claude</p>
@@ -47,7 +47,7 @@ export function SettingsPanel({ edl, onChange, tracks, media }: { edl: Edl; onCh
         <Field label="Carton de fin" hint="L'appel à l'action" value={edl.endCard?.text ?? ""} onChange={(t) => set({ endCard: t ? { text: t } : null })} />
       </Section>
 
-      <Section title="Son" icon={<Music className="size-3.5 text-accent" />}>
+      <Section title="Son" icon={<Music className="size-3.5 text-accent-text" />}>
         <Row label="Enlever le bruit de fond" hint="Voix nettoyée, volume réglé pour les réseaux">
           <Switch on={audio.denoise} onChange={(denoise) => setAudio({ denoise })} label="Enlever le bruit de fond" />
         </Row>
@@ -91,7 +91,7 @@ export function SettingsPanel({ edl, onChange, tracks, media }: { edl: Edl; onCh
         )}
       </Section>
 
-      <Section title="B-roll" icon={<Clapperboard className="size-3.5 text-accent" />}>
+      <Section title="B-roll" icon={<Clapperboard className="size-3.5 text-accent-text" />}>
         <Row label="Images d'illustration automatiques" hint="Tes plans du dossier B-roll d'abord, sinon Pexels">
           <Switch on={edl.brollAuto ?? true} onChange={(brollAuto) => set({ brollAuto })} label="B-roll automatique" />
         </Row>
@@ -101,7 +101,7 @@ export function SettingsPanel({ edl, onChange, tracks, media }: { edl: Edl; onCh
         </p>
       </Section>
 
-      <Section title="Mise en scène" icon={<LayoutPanelTop className="size-3.5 text-accent" />}>
+      <Section title="Mise en scène" icon={<LayoutPanelTop className="size-3.5 text-accent-text" />}>
         <Row label="Temps forts et bruitages automatiques" hint="Claude change la mise en page sur les idées clés, avec les illustrations et bruitages du style">
           <Switch on={edl.stageAuto ?? true} onChange={(stageAuto) => set({ stageAuto })} label="Mise en scène automatique" />
         </Row>
@@ -111,7 +111,7 @@ export function SettingsPanel({ edl, onChange, tracks, media }: { edl: Edl; onCh
         </p>
       </Section>
 
-      <Section title="Autres formats au rendu final" icon={<MonitorSmartphone className="size-3.5 text-accent" />}>
+      <Section title="Autres formats au rendu final" icon={<MonitorSmartphone className="size-3.5 text-accent-text" />}>
         <div className="flex flex-wrap gap-1.5 py-2">
           {FORMATS.map((f) => {
             const main = f.value === edl.format;
@@ -130,7 +130,7 @@ export function SettingsPanel({ edl, onChange, tracks, media }: { edl: Edl; onCh
         </div>
       </Section>
 
-      <Section title="Cadrage" icon={<Crop className="size-3.5 text-accent" />}>
+      <Section title="Cadrage" icon={<Crop className="size-3.5 text-accent-text" />}>
         <Row label="Recadrage" hint="Suivre le visage ou garder le centre">
           <Segmented
             label="Recadrage"

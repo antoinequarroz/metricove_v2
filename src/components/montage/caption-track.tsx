@@ -154,7 +154,7 @@ export function CaptionInspector({ edl, style, pick, onPick, onChange }: { edl: 
           <button
             key={x.i}
             onClick={() => onPick({ ...pick, word: x.i === pick.word ? undefined : x.i })}
-            className={cn("rounded px-1 py-0.5 text-[12.5px]", x.i === pick.word ? "bg-accent-soft ring-1 ring-accent" : "hover:bg-surface-2", x.w.hl && "font-semibold text-accent")}
+            className={cn("rounded px-1 py-0.5 text-[12.5px]", x.i === pick.word ? "bg-accent-soft ring-1 ring-accent" : "hover:bg-surface-2", x.w.hl && "font-semibold text-accent-text")}
             title="Choisir ce mot (couleur, emoji, couper le bloc ici)"
           >
             {x.w.w}

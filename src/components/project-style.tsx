@@ -53,7 +53,7 @@ export function ProjectStyle({ project }: { project: Project }) {
       )}
       <p className="text-[12px] text-ink-3">
         Les illustrations, bruitages et musiques des styles se rangent dans{" "}
-        <Link href="/videos/ressources" className="font-medium text-accent">
+        <Link href="/videos/ressources" className="font-medium text-accent-text">
           Médias → Ressources
         </Link>
         .
