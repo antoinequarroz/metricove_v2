@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { listSpaces } from "@/server/db";
+import { purgeSpace } from "@/server/space-data";
 import { saveSpaceRules } from "@/server/space-team";
 import { dropSpace, editSpace } from "@/server/spaces-admin";
 
@@ -18,9 +19,19 @@ export async function PATCH(req: Request, { params }: Ctx) {
   return NextResponse.json({ ok: true });
 }
 
-/** Deletes an empty client space. */
-export async function DELETE(_req: Request, { params }: Ctx) {
-  const r = dropSpace((await params).id);
+/**
+ * Deletes an empty client space; with ?tout=1 and { confirm: <its name> }, a space and everything in it, for good
+ * (METRI-80).
+ */
+export async function DELETE(req: Request, { params }: Ctx) {
+  const id = (await params).id;
+  if (new URL(req.url).searchParams.get("tout") === "1") {
+    const b = (await req.json().catch(() => ({}))) as { confirm?: unknown };
+    const done = await purgeSpace(id, b.confirm);
+    if (typeof done === "string") return NextResponse.json({ error: done }, { status: done === "Espace introuvable" ? 404 : 400 });
+    return NextResponse.json({ ok: true, purged: done });
+  }
+  const r = dropSpace(id);
   if (r !== true) return NextResponse.json({ error: r }, { status: r === "Espace introuvable" ? 404 : 409 });
   return NextResponse.json({ ok: true });
 }
