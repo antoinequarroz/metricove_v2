@@ -16,7 +16,8 @@ import { useProfiles } from "@/lib/use-profiles";
 import { cn, fmt } from "@/lib/utils";
 import { Segmented } from "../calendar";
 import { Button } from "../ui";
-import { fmtSec, fmtSize, JobStatus, MediaHeader, Progress, WorkerBanner } from "./parts";
+import { JobLine } from "../job-progress";
+import { fmtSec, fmtSize, JobStatus, MediaHeader, WorkerBanner } from "./parts";
 import { montageApi, useMontage } from "./use-montage";
 
 export function MontagePage() {
@@ -116,14 +117,7 @@ function JobRow({ job, index, onDeleted }: { job: MontageJob; index: number; onD
           {job.status === "failed" && job.error ? ` · ${job.error}` : ""}
           {job.usage && <CostTag usage={job.usage} className="before:content-['_·_']" />}
         </p>
-        {(job.status === "working" || job.status === "rendering") && (
-          <div className="mt-2 flex items-center gap-3">
-            <div className="flex-1">
-              <Progress value={job.progress} />
-            </div>
-            <span className="shrink-0 text-[11.5px] text-ink-3">{job.step}</span>
-          </div>
-        )}
+        {(job.status === "queued" || job.status === "working" || job.status === "rendering") && !!job.action && <JobLine job={job} className="mt-2" />}
       </div>
       <button onClick={remove} aria-label={`Supprimer ${job.title}`} className="press grid size-8 place-items-center rounded-md text-ink-3 opacity-0 group-hover:opacity-100 hover:bg-surface-2 hover:text-danger">
         <Trash2 className="size-3.5" />

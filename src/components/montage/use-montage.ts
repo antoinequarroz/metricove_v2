@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import type { UsualSeconds } from "@/lib/job-progress";
 import type { MontageJob, Rush, WorkerSpeed } from "@/lib/montage";
 
 /**
@@ -21,7 +22,22 @@ export type WorkerStatus = {
   cloud?: WorkerStatus;
 };
 /** `now`: the server's clock (ms) when it answered, absent from an older server. */
-type Data = { jobs: MontageJob[]; rushes: Rush[]; worker: WorkerStatus; freeDisk: number; now?: number };
+type Data = { jobs: MontageJob[]; rushes: Rush[]; worker: WorkerStatus; freeDisk: number; now?: number; usual?: UsualSeconds };
+
+/**
+ * The machines and the usual durations, as the last read of /api/montage gave them: any progress block of the app reads
+ * them here, without asking the server again. `skew`: the server's clock minus this browser's (ms).
+ */
+export type MontageStatus = { worker?: WorkerStatus; usual?: UsualSeconds; skew: number };
+let status: MontageStatus = { skew: 0 };
+const statusListeners = new Set<() => void>();
+const publishStatus = (d: Data) => {
+  status = { worker: d.worker, usual: d.usual, skew: d.now ? d.now - Date.now() : 0 };
+  statusListeners.forEach((fn) => fn());
+};
+const subscribeStatus = (fn: () => void) => (statusListeners.add(fn), () => void statusListeners.delete(fn));
+const readStatus = () => status;
+export const useMontageStatus = () => useSyncExternalStore(subscribeStatus, readStatus, readStatus);
 
 /** The site did not answer within the time given to a request. */
 export const TIMEOUT_MESSAGE = "Le site ne répond pas : réessaie dans un instant.";
@@ -71,7 +87,9 @@ export function useMontage() {
 
   const refresh = useCallback(async () => {
     try {
-      setData(await montageApi<Data>("/api/montage", undefined, { timeoutMs: 20_000 }));
+      const d = await montageApi<Data>("/api/montage", undefined, { timeoutMs: 20_000 });
+      publishStatus(d);
+      setData(d);
       setAt(Date.now());
       setError("");
     } catch (e) {
@@ -90,7 +108,7 @@ export function useMontage() {
 }
 
 export const STATUS_LABEL: Record<MontageJob["status"], { label: string; tone: "accent" | "ok" | "warn" | "danger" | "muted" }> = {
-  queued: { label: "En attente du Mac", tone: "warn" },
+  queued: { label: "En attente", tone: "warn" },
   working: { label: "En cours", tone: "accent" },
   review: { label: "À valider", tone: "accent" },
   rendering: { label: "Rendu final", tone: "accent" },

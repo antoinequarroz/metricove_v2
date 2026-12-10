@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { freeDisk, listJobs, listRushes, pageJob, withAhead, workerStatus } from "@/server/montage";
+import { freeDisk, listJobs, listRushes, pageJob, usualSeconds, withAhead, workerStatus } from "@/server/montage";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +12,6 @@ export function GET() {
     ...(j.marks ? { marks: j.marks.map((m) => ({ ...m, image: m.image ? `/api/montage/jobs/${j.id}/marks/${m.id}` : undefined })) } : {}),
   }));
   // `now`: the server's clock, so that the page counts elapsed and remaining times without trusting its own.
-  // `ahead` on each job waiting for the Mac: how many go before it.
-  return NextResponse.json({ jobs: withAhead(jobs), rushes: listRushes(), worker: workerStatus(), freeDisk: freeDisk(), now: Date.now() });
+  // `ahead` on each job waiting for the Mac: how many go before it. `usual`: what each kind of request takes here.
+  return NextResponse.json({ jobs: withAhead(jobs), rushes: listRushes(), worker: workerStatus(), freeDisk: freeDisk(), now: Date.now(), usual: usualSeconds() });
 }

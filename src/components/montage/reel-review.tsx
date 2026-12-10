@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowLeft, Image as ImageIcon, ArrowUp, CalendarPlus, Check, Columns2, Eye, EyeOff, Loader2, MessageSquareText, Music, PenLine, Play, RotateCcw, Sparkles, Wand2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, Image as ImageIcon, ArrowUp, CalendarPlus, Check, Columns2, Eye, EyeOff, MessageSquareText, Music, PenLine, Play, RotateCcw, Sparkles, Wand2, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
@@ -14,7 +14,8 @@ import { Segmented } from "./controls";
 import { inputClass, Toggle } from "./look-parts";
 import { TextGhost, TextPanel } from "./free-texts";
 import { MusicFields } from "./music-fields";
-import { fmtSec, JobStatus, Progress, WorkerBanner } from "./parts";
+import { JobProgress } from "../job-progress";
+import { fmtSec, JobStatus, WorkerBanner } from "./parts";
 import { ReelTimeline } from "./reel-timeline";
 import { Compare, Preview, VersionChip } from "./review-page";
 import { useTimelineKeys, useUndo } from "./timeline-kit";
@@ -366,21 +367,9 @@ export function ReelReview({ job, worker, refresh }: { job: MontageJob; worker: 
   const banners = (
     <>
       {(job.status === "queued" || working) && (
-        <div className="rounded-xl border border-line bg-surface px-4 py-2.5">
-          <div className="mb-1.5 flex items-center gap-2 text-[13px]">
-            <Loader2 className="size-4 animate-spin text-accent" />
-            <span className="font-medium">{job.status === "queued" ? "En attente du Mac" : (job.step ?? "Le Mac travaille…")}</span>
-            {job.progress !== undefined && <span className="tabular ml-auto font-mono text-[12px] text-ink-3">{Math.round(job.progress * 100)}%</span>}
-          </div>
-          <Progress value={job.progress} />
-          {job.status === "queued" && versions.some((v) => v.preview) && (
-            <button onClick={() => call({ withdraw: true }, "Demande annulée")} disabled={busy} className="press mt-1.5 text-[12px] text-ink-3 underline-offset-2 hover:text-ink hover:underline disabled:opacity-40">
-              Annuler cette demande
-            </button>
-          )}
-        </div>
+        <JobProgress job={job} worker={worker} className="bg-surface" onCancel={job.status === "queued" && !busy && versions.some((v) => v.preview) ? () => call({ withdraw: true }, "Demande annulée") : undefined} cancelLabel="Annuler cette demande" />
       )}
-      {job.status === "queued" && !worker.online && <WorkerBanner worker={worker} />}
+      {job.status === "queued" && !worker.online && !(worker.cloud?.online && job.cloudOk) && <WorkerBanner worker={worker} />}
       {old && job.status !== "done" && (
         <p className="rounded-xl border border-line bg-surface p-3 text-[12.5px] text-warn">{"Le programme de ton Mac est trop ancien pour cet écran de montage (version 0.9.0) : mets-le à jour avant de demander une retouche."}</p>
       )}

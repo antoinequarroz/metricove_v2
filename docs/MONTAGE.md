@@ -956,3 +956,21 @@ Rien n'appelle Claude pour le savoir : l'état vient des jobs, sans changement d
 
 Stocké dans le réglage `aiStatus` (global, pas par espace). Lu par `/api/state` (`ai`, le résumé) et
 `GET /api/settings/workers` (`ai`, par machine). Tests : `node --test src/lib/ai-status.test.ts`.
+
+## Suivi de chargement, partout pareil (10.12.2026)
+
+Tout endroit où une demande attend ou tourne montre le même suivi : `JobProgress` (carte) ou `JobLine` (une ligne),
+dans `src/components/job-progress.tsx`. Les calculs sont des fonctions pures dans `src/lib/job-progress.ts`.
+
+- **En attente** : la phrase dit quelle machine la prend. `pageJob` pose `cloudOk` sur toute demande que le rendu cloud
+  sait faire ; `waitText` en tire « le rendu cloud la prend », « le rendu cloud termine « X » », ou « ne peut se faire
+  que sur ton Mac, et il est éteint » (dans ce cas ni roue ni barre : rien ne bouge). `withAhead` ne compte, devant une
+  demande que le cloud prend, que celles que le cloud prend aussi.
+- **En cours** : l'étape dite par le worker, une barre qui avance entre deux nouvelles sans jamais finir avant le
+  résultat (`barValue`, plafond 90 %), le temps écoulé et la durée habituelle.
+- **Durée habituelle** : `release` note la durée de chaque demande finie (kv `usual-seconds`, 8 dernières par
+  `usualKey`) ; `/api/montage` renvoie `usual` dès 3 mesures, sinon la page prend `DEFAULT_USUAL`.
+- Un écran qui lit déjà `/api/montage` (`useMontage`) n'a rien à passer : machines, durées et horloge du serveur
+  viennent de `useMontageStatus`. Les autres (légende, couverture) passent `worker`.
+
+Tests : `node --test scripts/job-progress.test.mjs` (fonctions pures), et avec `BASE` et `SECRET` le chemin serveur.

@@ -16,6 +16,8 @@ import { ProjectMark } from "./projects";
 import type { Account, Media, Network, Post, PostFormat, Project, YouTubeOptions } from "@/lib/types";
 import { cn, duration, fmt, uid } from "@/lib/utils";
 import { CoverControl } from "./cover";
+import { JobLine } from "./job-progress";
+import type { WorkerStatus } from "./montage/use-montage";
 import { PostHistory } from "./post-history";
 import { PostPreview } from "./previews";
 import { Segmented } from "./calendar";
@@ -224,6 +226,8 @@ function ComposerForm() {
 
   const hermesOn = useStore((s) => s.integrations.hermes);
   const [thinking, setThinking] = useState<string | null>(null);
+  /** The caption request while Claude writes: its follow-up shows under the button. */
+  const [asking, setAsking] = useState<{ job: MontageJob; worker?: WorkerStatus } | null>(null);
   // Claude listens to videos. For a photo, it writes from the draft text alone.
   const videoId = items.find((x) => x.kind === "video")?.id;
 
@@ -257,7 +261,7 @@ function ComposerForm() {
     };
     let jobId: string | undefined;
     try {
-      const { worker } = await call<{ worker: { online: boolean } }>("/api/montage");
+      const { worker } = await call<{ worker: WorkerStatus }>("/api/montage");
       if (!worker.online) {
         if (hermesOn) return await suggestWithHermes();
         throw new Error("Ton Mac est éteint ou en veille : allume-le, puis réessaie.");
@@ -267,11 +271,12 @@ function ComposerForm() {
         body: JSON.stringify({ kind: "caption", accountIds: selected, draft: caption, mediaId: videoId }),
       });
       jobId = job.id;
+      setAsking({ job, worker });
       const until = Date.now() + 4 * 60_000;
       while (Date.now() < until) {
         await new Promise((r) => setTimeout(r, 2000));
         const { job: j } = await call<{ job: MontageJob }>(`/api/montage/jobs/${job.id}`);
-        if (j.step) setThinking(j.step);
+        setAsking({ job: j, worker });
         if (j.status === "failed") throw new Error(j.error ?? "Le Mac n'a pas pu écrire la description");
         if (j.status === "done" && j.caption?.result) {
           applySuggestion(j.caption.result.caption, j.caption.result.youtubeTitle);
@@ -286,6 +291,7 @@ function ComposerForm() {
       // The request was only a means: remove it from the Mac's list.
       if (jobId) fetch(`/api/montage/jobs/${jobId}`, { method: "DELETE" }).catch(() => {});
       setThinking(null);
+      setAsking(null);
     }
   };
 
@@ -570,6 +576,7 @@ function ComposerForm() {
                   <span className="truncate">{thinking ?? (caption.trim() ? "Réécrire avec Claude" : "Proposer avec Claude")}</span>
                 </button>
               </div>
+              {asking && <JobLine job={asking.job} worker={asking.worker} className="mb-2" />}
               <div className="rounded-xl border border-line-strong bg-surface transition-[border-color,box-shadow] duration-150 focus-within:border-accent/60 focus-within:shadow-[0_0_0_3px_var(--accent-soft)]">
                 <textarea
                   value={caption}

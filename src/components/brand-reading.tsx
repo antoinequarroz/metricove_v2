@@ -1,14 +1,12 @@
 "use client";
 
-import { FileText, Globe, Image as ImageIcon, Loader2, Paperclip, Type, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FileText, Globe, Image as ImageIcon, Paperclip, Type, X } from "lucide-react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { MontageJob } from "@/lib/montage";
 import { MAX_SOURCE_BYTES, MAX_SOURCE_TEXT, MAX_SOURCES, type SourceFile } from "@/lib/strategy";
 import { cn } from "@/lib/utils";
 import { inputClass } from "./montage/look-parts";
-import { Progress } from "./montage/parts";
 import { montageApi, useMontage, type WorkerStatus } from "./montage/use-montage";
-import { Button } from "./ui";
 
 /** First Mac program that reads strategies and chartes and plans content. */
 export const BRAND_WORKER = [0, 14, 1];
@@ -159,71 +157,8 @@ export function SourcePicker({
   );
 }
 
-/** How long these requests usually take, as Antoine sees it (seconds, low and high). */
-function usualSeconds(job: MontageJob): [number, number] {
-  if (job.kind === "plan") return job.action === "month" ? [120, 240] : [60, 150];
-  return job.brand?.mode === "start" ? [60, 180] : [45, 120];
-}
-const clock = (s: number) => (s < 60 ? `${Math.max(0, Math.floor(s))} s` : `${Math.floor(s / 60)} min ${String(Math.floor(s % 60)).padStart(2, "0")}`);
-const PHASES = ["Préparation", "Claude lit et écrit", "Finitions"] as const;
-/** The phase is what the worker said (its step), never the bar moved on by the time spent. */
-const phaseOf = (p: number) => (p < 0.3 ? 0 : p < 0.85 ? 1 : 2);
-
-/**
- * Where a request stands (a strategy, charte or start document reading, a content plan): its phase, the time it has
- * taken and what it usually takes. The worker reports a few steps only (Claude reads in one long one), so while Claude
- * works the bar moves on with the time spent, slower and slower, and never reaches the end before the result.
- */
-export function JobProgress({ job, worker, onCancel }: { job: MontageJob; worker?: WorkerStatus; onCancel: () => void }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
-  const waiting = job.status === "queued";
-  const [low, high] = usualSeconds(job);
-  const since = (iso?: string) => (iso && Number.isFinite(Date.parse(iso)) ? Math.max(0, (now - Date.parse(iso)) / 1000) : 0);
-  const total = since(job.createdAt);
-  const running = since(job.run?.startedAt ?? job.updatedAt);
-  const base = job.progress ?? 0.1;
-  // Claude's step: from what the worker said towards 90 %, half of the way at the usual low duration.
-  const value = waiting ? undefined : base >= 0.85 ? base : base + (0.9 - base) * (1 - Math.exp((-running * Math.LN2) / low));
-  const phase = phaseOf(base);
-  const late = !waiting && running > high * 1.5;
-
-  return (
-    <div className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface-2/60 px-3.5 py-3" role="status" aria-live="polite">
-      <div className="flex items-center gap-2 text-[13px]">
-        <Loader2 className="size-3.5 shrink-0 animate-spin text-accent" />
-        <span className="min-w-0 flex-1 truncate font-medium">
-          {waiting ? (worker?.online ? "En file : le programme de montage la prend dans quelques secondes" : "En attente du programme de montage (ni le cloud ni le Mac ne sont connectés)") : (job.step ?? "Claude travaille…")}
-        </span>
-        <Button size="sm" variant="ghost" onClick={onCancel}>
-          Annuler
-        </Button>
-      </div>
-      <Progress value={value} />
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-ink-3">
-        {!waiting && (
-          <ol className="flex items-center gap-1.5" aria-label="Étapes">
-            {PHASES.map((label, i) => (
-              <li key={label} className={cn("flex items-center gap-1.5", i === phase ? "font-medium text-ink-2" : i < phase ? "text-ink-3" : "text-ink-3/60")}>
-                {i > 0 && <span className="h-px w-3 bg-line-strong" aria-hidden />}
-                <span className={cn("size-1.5 rounded-full", i < phase ? "bg-ok" : i === phase ? "bg-accent" : "bg-line-strong")} aria-hidden />
-                {label}
-              </li>
-            ))}
-          </ol>
-        )}
-        <span className="tabular ml-auto">
-          depuis {clock(total)}
-          {" · "}
-          {late ? "plus long que d'habitude, Claude lit encore" : `d'habitude ${Math.round(low / 60) || 1} à ${Math.round(high / 60)} min`}
-        </span>
-      </div>
-    </div>
-  );
-}
+/** Where a reading or a plan stands: the app's one progress block (job-progress.tsx). */
+export { JobProgress } from "./job-progress";
 
 export function OldWorkerNote({ version = "0.14.1" }: { version?: string }) {
   return (

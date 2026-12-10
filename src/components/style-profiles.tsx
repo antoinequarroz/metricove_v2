@@ -359,7 +359,7 @@ function CharteImport({ project, draft, setDraft, fonts }: { project: Project; d
     toast.success("Charte appliquée au style", { description: "Vérifie l'aperçu, puis clique sur Enregistrer." });
   };
 
-  if (job && reading.running) return <JobProgress job={job} worker={reading.worker} onCancel={() => reading.dismiss(job.id)} />;
+  if (job && reading.running) return <JobProgress job={job} onCancel={() => reading.dismiss(job.id)} />;
   if (failed)
     return (
       <div className="flex items-start gap-2 rounded-lg border border-danger/25 bg-danger/[0.06] px-3 py-2 text-[12.5px]">

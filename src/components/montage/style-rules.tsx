@@ -8,6 +8,7 @@ import { DEFAULT_STYLE, MAX_NOTES, noteLines } from "@/lib/profiles";
 import { useProfiles } from "@/lib/use-profiles";
 import { atLeast } from "../brand-reading";
 import { Button } from "../ui";
+import { JobLine } from "../job-progress";
 import { JobStatus } from "./parts";
 import { montageApi, useMontage } from "./use-montage";
 
@@ -89,7 +90,7 @@ export function StyleRules({ job, notes }: { job: MontageJob; notes: ReviewNote[
         </div>
       )}
       {old && !rules.length && <p className="mt-1.5 text-[12px] text-warn">Mets à jour le programme du Mac (version {STYLE_WORKER}) : la demande attendra jusque-là.</p>}
-      {task && (task.status === "queued" || task.status === "working") && <p className="mt-1.5 text-ink-3">{task.step ?? "En attente du Mac…"}</p>}
+      {task && (task.status === "queued" || task.status === "working") && <JobLine job={task} className="mt-1.5" />}
       {task?.status === "failed" && (
         <div className="mt-1.5 flex flex-wrap items-center gap-2">
           <span className="min-w-0 flex-1 text-pretty text-warn">{task.error ?? "Échec"}</span>
