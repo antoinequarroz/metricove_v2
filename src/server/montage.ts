@@ -567,11 +567,16 @@ export function queue(job: MontageJob, action: JobAction) {
  * A job the cloud could not finish (a video reel; a carrousel or a face-cam edit from METRI-71) goes to the Mac once
  * instead of failing (METRI-66 follow-up): it waits in the
  * queue again, `cloudTries` at CLOUD_TRIES so the cloud never takes it back, with the cloud's error on show until the Mac
- * claims it. Only for a run of the cloud that the Mac can make (no file of the Mac is missing: it has them all); a
- * failure of the Mac itself is final as before. Returns the saved job, or undefined when it does not apply.
+ * claims it. Only for a run of the cloud that the Mac can make (no file of the Mac is missing: it has them all) and
+ * while the Mac is around; a failure of the Mac itself is final as before. Returns the saved job, or undefined when it
+ * does not apply.
  */
 export function handToMac(job: MontageJob, kind: WorkerKind, error: string): MontageJob | undefined {
   if (kind !== "cloud" || !job.action) return undefined;
+  // A Mac not heard of for MAC_MUSIC_MS (off since the cloud took over) takes nothing back: the request fails here,
+  // with the cloud's error on show, instead of waiting for it without a word.
+  const mac = readWorker();
+  if (!mac || Date.now() - mac.at >= MAC_MUSIC_MS) return undefined;
   job.status = job.action === "final" ? "rendering" : "queued";
   job.step = `Le rendu cloud a échoué, le Mac va le reprendre (${error.slice(0, 160)})`;
   job.progress = undefined;

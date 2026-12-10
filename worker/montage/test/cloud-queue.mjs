@@ -88,6 +88,10 @@ c = await cloud(NEW); assert.equal(c.body.job.id, id); assert.equal(c.body.job.r
 f = await req("PATCH", `/api/montage/jobs/${id}`, { status: "failed", error: "Claude a refusé" }, true);
 assert.equal(f.body.job.status, "queued"); assert.equal((await cloud(NEW)).status, 204);
 assert.equal((await mac()).body.job.id, id); ok("carrousel en échec dans le cloud : le Mac le reprend"); drop(id);
+id = await post(); c = await cloud(NEW); assert.equal(c.body.job.id, id); seen("worker", 2 * 3600_000);
+f = await req("PATCH", `/api/montage/jobs/${id}`, { status: "failed", error: "Claude a refusé" }, true);
+assert.equal(f.body.job.status, "failed"); assert.equal(f.body.job.error, "Claude a refusé"); ok("carrousel en échec dans le cloud, Mac muet depuis 2 h : l'échec s'affiche, rien n'attend le Mac"); drop(id);
+await mac();
 rush("rush-envoye", "upload"); rush("rush-du-mac", "mac");
 id = await facecam("rush-envoye");
 assert.equal((await cloud()).status, 204);

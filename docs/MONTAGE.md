@@ -966,6 +966,9 @@ dans `src/components/job-progress.tsx`. Les calculs sont des fonctions pures dan
   sait faire ; `waitText` en tire « le rendu cloud la prend », « le rendu cloud termine « X » », ou « ne peut se faire
   que sur ton Mac, et il est éteint » (dans ce cas ni roue ni barre : rien ne bouge). `withAhead` ne compte, devant une
   demande que le cloud prend, que celles que le cloud prend aussi.
+- **Échec dans le cloud** : `handToMac` ne renvoie la demande au Mac que s'il a donné signe de vie depuis moins d'une
+  heure ; sinon elle échoue avec l'erreur du cloud. Une demande déjà renvoyée à un Mac éteint montre cette erreur
+  (`cloudFailure`).
 - **En cours** : l'étape dite par le worker, une barre qui avance entre deux nouvelles sans jamais finir avant le
   résultat (`barValue`, plafond 90 %), le temps écoulé et la durée habituelle.
 - **Durée habituelle** : `release` note la durée de chaque demande finie (kv `usual-seconds`, 8 dernières par

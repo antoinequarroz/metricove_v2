@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { barValue, clock, isLate, phaseOf, usualKey, usualOf, usualText, waitText } from "../src/lib/job-progress.ts";
+import { barValue, clock, cloudFailure, isLate, phaseOf, usualKey, usualOf, usualText, waitText } from "../src/lib/job-progress.ts";
 
 const NOW = Date.parse("2026-12-10T21:00:00");
 const job = (over = {}) => ({ id: "j1", kind: "brand", action: "brand", brand: { mode: "start" }, status: "queued", createdAt: "", updatedAt: "", ...over });
@@ -52,6 +52,18 @@ test("en attente : une demande que seul le Mac sait faire, Mac éteint", () => {
   assert.equal(w.stuck, true);
   assert.match(w.text, /que sur ton Mac/);
   assert.match(w.text, /vu le 07\.12/);
+});
+
+test("en attente : le cloud a échoué et le Mac est éteint, l'erreur du cloud se lit", () => {
+  const step = "Le rendu cloud a échoué, le Mac va le reprendre (Claude : limite d'utilisation atteinte.)";
+  assert.equal(cloudFailure(step), "Claude : limite d'utilisation atteinte.");
+  assert.equal(cloudFailure("Claude lit le document…"), undefined);
+  const w = waitText(job({ step }), mac({ cloud: { online: true } }), NOW);
+  assert.equal(w.stuck, true);
+  assert.match(w.text, /^Le rendu cloud a échoué : Claude : limite d'utilisation atteinte\. Seul ton Mac/);
+  assert.match(w.text, /vu le 07\.12/);
+  // Mac allumé : il la reprend, la phrase habituelle suffit.
+  assert.match(waitText(job({ step }), mac({ online: true, cloud: { online: true } }), NOW).text, /ton Mac la prend/);
 });
 
 test("en attente : le Mac allumé la prend, et rien de connecté bloque", () => {
