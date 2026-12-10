@@ -11,7 +11,7 @@ import { copyFileSync, readdirSync, readFileSync, rmSync, statSync, writeFileSyn
 import { join } from "node:path";
 import { run, log, ensureDir, fmtDelay } from "../util.mjs";
 import { resolveTrack, musicCue } from "../audio.mjs";
-import { askStream, claudeFlags, claudeMissing, flagsNote } from "../claude.mjs";
+import { askStream, claudeFlags, claudeMissing, flagsNote, timeFor } from "../claude.mjs";
 import { checkMoment } from "./sandbox.mjs";
 import { stagePage, gsapCore, GSAP_MISSING } from "./stage.mjs";
 import { cleanScore, applyReview } from "./score.mjs";
@@ -578,7 +578,7 @@ async function reviewVideo(cfg, ctx, { st, shots, findings, refused, note }) {
   const engine = Number(st.plan.video?.engine) === 2 ? 2 : 1;
   const prompt = reviewPrompt({ video: st.plan.video, marks: st.stage.marks, duration: st.stage.duration, frames: shots.frames, sheets, findings, refused, look: st.plan.look, engine, dropAt: st.stage.drop });
   try {
-    return await io.askStream(cfg, prompt, reviewSchema({ engine }), dir, { tools: "Read", timeoutMs: R.claudeReviewMin * 60_000, signal: ctx.signal, what: "review" });
+    return await io.askStream(cfg, prompt, reviewSchema({ engine }), dir, { tools: "Read", timeoutMs: timeFor(cfg, R.claudeReviewMin, 10) * 60_000, signal: ctx.signal, what: "review" });
   } catch (e) {
     if (ctx.signal?.aborted) throw e;
     log(`relecture en images sautée : ${e.message}`);
