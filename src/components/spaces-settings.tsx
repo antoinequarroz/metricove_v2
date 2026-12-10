@@ -16,6 +16,7 @@ type Space = {
   main: boolean;
   members: Member[];
   rules: Rules;
+  deletionAsked?: string;
   projects: { id: string; name: string; hue: number }[];
   accounts: number;
   posts: number;
@@ -111,6 +112,7 @@ function SpaceRow({ space, spaces, onChanged }: { space: Space; spaces: Space[];
   const [moving, setMoving] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [purging, setPurging] = useState<string | null>(null);
 
   const others = spaces.filter((x) => x.id !== space.id).flatMap((x) => x.projects.map((p) => ({ ...p, from: x })));
   const pick = others.find((p) => p.id === moving);
@@ -144,6 +146,12 @@ function SpaceRow({ space, spaces, onChanged }: { space: Space; spaces: Space[];
   const rename = () =>
     renaming !== null &&
     run("rename", async () => json(await send(`/api/settings/spaces/${space.id}`, "PATCH", { name: renaming })), "Renommé").then((ok) => ok && setRenaming(null));
+  const purge = () =>
+    purging !== null &&
+    run("purge", async () => {
+      const { purged } = await json<{ purged: Moved & { projects: number } }>(await send(`/api/settings/spaces/${space.id}?tout=1`, "DELETE", { confirm: purging }));
+      toast.success(`« ${space.name} » supprimé`, { description: `${plural(purged.projects, "projet")}, ${plural(purged.accounts, "compte")}, ${plural(purged.posts, "post")} et ${plural(purged.media, "média")} effacés.` });
+    });
   const remove = () => run("delete", async () => json(await send(`/api/settings/spaces/${space.id}`, "DELETE")), "Espace supprimé");
   const open = async () => {
     setBusy("open");
@@ -196,6 +204,14 @@ function SpaceRow({ space, spaces, onChanged }: { space: Space; spaces: Space[];
                 <Trash2 className="size-3.5" />
               </Button>
             )}
+            <a href={`/api/settings/spaces/${space.id}/export`} download className="press inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] text-ink-2 hover:bg-ink/[0.04] hover:text-ink">
+              Exporter
+            </a>
+            {!empty && (
+              <Button size="sm" variant="ghost" onClick={() => setPurging("")} aria-label={`Tout supprimer dans ${space.name}`}>
+                Tout supprimer
+              </Button>
+            )}
             <Button size="sm" onClick={open} disabled={busy === "open"}>
               {busy === "open" ? <Loader2 className="size-3.5 animate-spin" /> : <ExternalLink className="size-3.5" />}
               Ouvrir
@@ -203,6 +219,33 @@ function SpaceRow({ space, spaces, onChanged }: { space: Space; spaces: Space[];
           </div>
         )}
       </div>
+
+      {space.deletionAsked && (
+        <p className="rounded-lg border border-danger/25 bg-danger/[0.06] px-3 py-2 text-[13px]">
+          Suppression demandée par le client le {new Date(space.deletionAsked).toLocaleDateString("fr-CH", { day: "numeric", month: "long" })}. À faire dans les 30 jours : « Tout supprimer ».
+        </p>
+      )}
+
+      {purging !== null && (
+        <form
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-danger/25 bg-danger/[0.06] px-3 py-2 text-[13px]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void purge();
+          }}
+        >
+          <p className="min-w-0 basis-full">
+            Tout supprimer pour de bon : projets, comptes, posts, médias, montages et membres de « {space.name} ». Exporte d&apos;abord si besoin. Tape le nom de l&apos;espace pour confirmer.
+          </p>
+          <input className={cn(inputClass, "max-w-xs flex-1")} value={purging} onChange={(e) => setPurging(e.target.value)} placeholder={space.name} aria-label="Nom de l'espace, pour confirmer" autoFocus />
+          <Button type="button" size="sm" variant="ghost" onClick={() => setPurging(null)}>
+            Annuler
+          </Button>
+          <Button type="submit" size="sm" className="!bg-danger !text-white" disabled={purging.trim() !== space.name.trim() || busy === "purge"}>
+            Tout supprimer
+          </Button>
+        </form>
+      )}
 
       {confirmDelete && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-danger/25 bg-danger/[0.06] px-3 py-2 text-[13px]">

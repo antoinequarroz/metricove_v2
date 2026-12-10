@@ -92,11 +92,94 @@ function ClientSettings() {
               <ClientMembers />
             </Group>
           )}
+          {space.role === "admin" && (
+            <Group id="donnees" title="Données">
+              <ClientData />
+            </Group>
+          )}
           <Group id="apparence" title="Apparence">
             <ThemeSection />
           </Group>
+          <p className="flex gap-4 text-[12.5px] text-ink-3">
+            <Link href="/conditions" className="hover:text-ink">
+              Conditions d&apos;utilisation
+            </Link>
+            <Link href="/confidentialite" className="hover:text-ink">
+              Confidentialité
+            </Link>
+          </p>
         </div>
       </div>
+    </>
+  );
+}
+
+/** Tout récupérer, ou demander la suppression de l'espace (METRI-80, nLPD / RGPD). */
+function ClientData() {
+  const [asked, setAsked] = useState<string | null | undefined>(undefined);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    fetch("/api/space/deletion")
+      .then((r) => r.json())
+      .then((b) => setAsked(b.request?.at ?? null))
+      .catch(() => setAsked(null));
+  }, []);
+  const change = async (method: "POST" | "DELETE") => {
+    setBusy(true);
+    try {
+      const r = await fetch("/api/space/deletion", { method });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(b.error ?? `Erreur ${r.status}`);
+      setAsked(b.request?.at ?? null);
+      setConfirming(false);
+      toast.success(method === "POST" ? "Suppression demandée" : "Demande annulée", { description: method === "POST" ? "Tout sera effacé dans les 30 jours." : undefined });
+    } catch (e) {
+      toast.error("Pas fait", { description: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Section title="Tout récupérer" hint="Un fichier avec tes projets, comptes, posts, plans et styles, et un lien pour chaque média (valable 7 jours).">
+        <div className="flex flex-wrap items-center gap-3 p-4">
+          <p className="min-w-0 flex-1 text-[13.5px] text-ink-2">Tes contenus t&apos;appartiennent, y compris ceux que l&apos;IA a faits pour toi.</p>
+          <a href="/api/space/export" download className="press inline-flex h-9 items-center rounded-lg border border-line-strong bg-surface px-3 text-[13px] font-medium shadow-card hover:bg-ink/[0.03]">
+            Télécharger mes données
+          </a>
+        </div>
+      </Section>
+      <Section title="Supprimer l'espace" hint="Tout est effacé, médias compris, dans les 30 jours. Exporte d'abord ce que tu veux garder.">
+        <div className="flex flex-col gap-3 p-4">
+          {asked ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="min-w-0 flex-1 text-[13.5px]">
+                Suppression demandée le {new Date(asked).toLocaleDateString("fr-CH", { day: "numeric", month: "long" })}. Tu peux encore annuler.
+              </p>
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => void change("DELETE")}>
+                Annuler la demande
+              </Button>
+            </div>
+          ) : confirming ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-danger/25 bg-danger/[0.06] px-3 py-2 text-[13px]">
+              <p className="min-w-0 flex-1">Supprimer l&apos;espace et tout ce qu&apos;il contient ? Ses membres perdront leur accès.</p>
+              <Button type="button" size="sm" variant="ghost" onClick={() => setConfirming(false)}>
+                Garder
+              </Button>
+              <Button type="button" size="sm" className="!bg-danger !text-white" disabled={busy} onClick={() => void change("POST")}>
+                Demander la suppression
+              </Button>
+            </div>
+          ) : (
+            <div>
+              <Button type="button" variant="ghost" disabled={asked === undefined} onClick={() => setConfirming(true)}>
+                Demander la suppression
+              </Button>
+            </div>
+          )}
+        </div>
+      </Section>
     </>
   );
 }

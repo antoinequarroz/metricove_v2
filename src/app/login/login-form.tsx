@@ -5,6 +5,20 @@ import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui";
 
 const card = "rise w-full max-w-[360px] rounded-2xl border border-line bg-surface/80 p-7 shadow-card backdrop-blur-xl";
+/** Conditions and privacy (METRI-80), readable before signing in. */
+function LegalLinks() {
+  return (
+    <p className="mt-4 flex justify-center gap-4 text-[12px] text-ink-3">
+      <a href="/conditions" className="hover:text-ink">
+        Conditions d&apos;utilisation
+      </a>
+      <a href="/confidentialite" className="hover:text-ink">
+        Confidentialité
+      </a>
+    </p>
+  );
+}
+
 const link = "mt-4 w-full text-center text-[12.5px] text-ink-3 underline-offset-2 hover:text-ink hover:underline";
 
 /** `compte`: the Compte Postmelo is plugged in (see src/server/compte.ts). It is the way in, the password stays as a spare key. `next`: where to go once signed in. */
@@ -35,7 +49,7 @@ export function LoginForm({ compte, next = "", invited }: { compte: boolean; nex
 
   if (compte && !spare)
     return (
-      <div className="flex min-h-dvh items-center justify-center p-4">
+      <div className="flex min-h-dvh flex-col items-center justify-center p-4">
         <div className={card}>
           <Logo className="size-9" />
           <h1 className="mt-5 font-display text-[30px] leading-none">Metricove</h1>
@@ -56,11 +70,12 @@ export function LoginForm({ compte, next = "", invited }: { compte: boolean; nex
             Utiliser le mot de passe de Metricove
           </button>
         </div>
+        <LegalLinks />
       </div>
     );
 
   return (
-    <div className="flex min-h-dvh items-center justify-center p-4">
+    <div className="flex min-h-dvh flex-col items-center justify-center p-4">
       <form onSubmit={submit} className={card}>
         <Logo className="size-9" />
         <h1 className="mt-5 font-display text-[30px] leading-none">Metricove</h1>
@@ -84,6 +99,7 @@ export function LoginForm({ compte, next = "", invited }: { compte: boolean; nex
           </button>
         )}
       </form>
+      <LegalLinks />
     </div>
   );
 }
