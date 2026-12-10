@@ -156,7 +156,7 @@ async function handleJob(api, cfg, { job, action, rushes = [], media }) {
     if (action === "brand") {
       const brand = await readBrand(api, cfg, job, step);
       await api.patch(job.id, { status: "done", brand });
-      log(`[${job.id.slice(0, 8)}] ${job.brand?.mode === "charte" ? "charte" : "stratégie"} lue et envoyée`);
+      log(`[${job.id.slice(0, 8)}] ${{ charte: "charte", start: "document de démarrage" }[job.brand?.mode] ?? "stratégie"} lu(e) et envoyé(e)`);
       rmSync(dir, { recursive: true, force: true });
       return;
     }

@@ -16,7 +16,7 @@ import { inJobSpace, cleanEdl, cleanMarks, cleanReel, deleteJob, dropPreviews, E
 import { claudeAnswered, claudeFailed } from "@/server/ai-status";
 import fs from "node:fs";
 import { atLeast } from "@/lib/worker-version";
-import { cleanCharteResult, cleanMonthPlan, cleanPlanResult, cleanStrategyResult } from "@/lib/strategy";
+import { cleanCharteResult, cleanMonthPlan, cleanPlanResult, cleanStartResult, cleanStrategyResult } from "@/lib/strategy";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -327,7 +327,7 @@ function patchJob(req: Request, b: Body, job: MontageJob) {
     return NextResponse.json({ job: pageJob(done) });
   }
   if (b.status === "done" && job.kind === "brand" && job.brand) {
-    const result = job.brand.mode === "charte" ? cleanCharteResult(b.brand) : cleanStrategyResult(b.brand);
+    const result = job.brand.mode === "charte" ? cleanCharteResult(b.brand) : job.brand.mode === "start" ? cleanStartResult(b.brand) : cleanStrategyResult(b.brand);
     if (typeof result === "string") return NextResponse.json({ error: result }, { status: 400 });
     job.brand.result = result;
     return NextResponse.json({ job: pageJob(release(job, "done")) });

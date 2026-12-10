@@ -1,7 +1,7 @@
 // Digital strategy of a project and brand guidelines (« charte graphique »), both read by Claude on the Mac.
 // No "use client" here: the server checks what the Mac sends back with the same lists.
 
-import type { Look, LookField } from "./profiles";
+import { cleanMotionStyle, cleanVideoLook, MAX_STYLE_NAME, MAX_STYLES, type Look, type LookField, type MotionStyle, type VideoLook } from "./profiles";
 
 /** Length of the strategy kept in a profile (Claude gets it with every writing request). */
 export const MAX_STRATEGY = 12_000;
@@ -34,14 +34,39 @@ export type CharteResult = {
   notes: string;
 };
 
+/** Oldest worker that reads one document to start a project (mode "start"). */
+export const START_WORKER = "0.32.0";
+/** What one product of the brand gets: its own style, copied from the main one with its colour and what it is. */
+export type StartStyle = { name: string; accent: string; brief: string };
+export const MAX_START_BRIEF = 1200;
+
+/**
+ * « Démarrer d'un document » (mode "start"): one charte, strategy or brand book read once, everything a new project
+ * needs. Nothing is applied before Antoine validates it on one screen.
+ */
+export type StartResult = {
+  /** What the document really had: the rest was deduced, and the page says so. */
+  found: { charte: boolean; strategy: boolean };
+  charte: Omit<CharteResult, "tone" | "notes">;
+  /** Empty when the document has no strategy. */
+  strategy: string;
+  ideas: string[];
+  tone: string;
+  video?: VideoLook;
+  motion?: MotionStyle;
+  /** One per product or sub-brand of the document (PostMelo: one per app). */
+  styles: StartStyle[];
+  notes: string;
+};
+
 /** kind "brand": documents, a website or a pasted text that Claude reads for a project. */
 export type BrandRequest = {
-  mode: "strategy" | "charte";
+  mode: "strategy" | "charte" | "start";
   project?: string;
   files: SourceFile[];
   url?: string;
   text?: string;
-  result?: StrategyResult | CharteResult;
+  result?: StrategyResult | CharteResult | StartResult;
 };
 
 export type PlanFormat = "carrousel" | "photo" | "reel" | "facecam" | "texte";
@@ -112,7 +137,7 @@ export function cleanStrategyResult(raw: unknown): StrategyResult | string {
   return { strategy, ideas, ...(tone ? { tone } : {}) };
 }
 
-const FONTS = ["serif", "sans", "grotesque"] as const;
+const FONTS = ["serif", "sans", "grotesque", "space"] as const;
 const THEMES = ["paper", "night", "accent", "gradient", "custom"] as const;
 const isLogo = (v: unknown): v is string => typeof v === "string" && v.length <= 400_000 && /^data:image\/(png|jpeg|webp|svg\+xml);base64,[a-z0-9+/=]+$/i.test(v);
 
@@ -144,6 +169,42 @@ export function cleanCharteResult(raw: unknown): CharteResult | string {
     colors,
     fonts: (Array.isArray(r.fonts) ? r.fonts : []).map((f) => str(f, 60)).filter(Boolean).slice(0, 6),
     ...(str(r.tone, 3000) ? { tone: str(r.tone, 3000) } : {}),
+    notes: str(r.notes, 1200),
+  };
+}
+
+/** A « Démarrer d'un document » reading sent by the Mac, checked: the charte part with the same rules as an import. */
+export function cleanStartResult(raw: unknown): StartResult | string {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const c = (r.charte && typeof r.charte === "object" ? r.charte : {}) as Record<string, unknown>;
+  const charte = cleanCharteResult({ ...c, notes: "" });
+  if (typeof charte === "string") return charte;
+  const look = { look: charte.look, colors: charte.colors, fonts: charte.fonts };
+  const strategy = str(r.strategy, MAX_STRATEGY);
+  const f = (r.found && typeof r.found === "object" ? r.found : {}) as Record<string, unknown>;
+  const names = new Set<string>();
+  const styles: StartStyle[] = [];
+  for (const s of (Array.isArray(r.styles) ? r.styles : []) as Record<string, unknown>[]) {
+    const name = str(s?.name, MAX_STYLE_NAME).replace(/\s+/g, " ");
+    const accent = typeof s?.accent === "string" && HEX.test(s.accent) ? s.accent.toLowerCase() : look.look.accent;
+    const key = name.toLowerCase();
+    if (!name || names.has(key)) continue;
+    names.add(key);
+    styles.push({ name, accent, brief: str(s?.brief, MAX_START_BRIEF) });
+    // The main style counts too.
+    if (styles.length >= MAX_STYLES - 1) break;
+  }
+  const video = cleanVideoLook(r.video);
+  const motion = cleanMotionStyle(r.motion);
+  return {
+    found: { charte: f.charte === true, strategy: f.strategy === true && !!strategy },
+    charte: look,
+    strategy,
+    ideas: (Array.isArray(r.ideas) ? r.ideas : []).map((i) => str(i, 300).replace(/\s+/g, " ")).filter(Boolean).slice(0, 12),
+    tone: str(r.tone, 3000),
+    ...(video ? { video } : {}),
+    ...(motion ? { motion } : {}),
+    styles,
     notes: str(r.notes, 1200),
   };
 }

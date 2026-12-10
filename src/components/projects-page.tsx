@@ -12,6 +12,7 @@ import { cn, compact } from "@/lib/utils";
 import { ProjectBudget } from "./budget";
 import { ProjectEditor, ProjectMark } from "./projects";
 import { ProjectStyle } from "./project-style";
+import { StartFromDocument } from "./start-from-document";
 import { ProjectStrategy } from "./strategy";
 import { Avatar, AvatarStack, Button } from "./ui";
 
@@ -308,6 +309,7 @@ function Overview({ project }: { project: Project }) {
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
+      <StartFromDocument project={project} />
       <section className="grid grid-cols-4 gap-3 max-md:grid-cols-2">
         <Tile label="Abonnés" value={show(s.followers || undefined)} hint={s.delta ? `${s.delta > 0 ? "+" : "−"}${compact(Math.abs(s.delta))} sur la période suivie` : "tous ses comptes"} i={0} />
         <Tile label="Vues" value={show(s.views)} hint={`posts des ${DAYS} derniers jours`} i={1} />

@@ -42,7 +42,7 @@ export function useProjectJob(projectId: string | undefined, match: (j: MontageJ
 }
 
 /** Sends the documents, then asks the Mac to read them. Returns the request. */
-export async function startReading(projectId: string, mode: "strategy" | "charte", input: { files: File[]; url: string; text: string }) {
+export async function startReading(projectId: string, mode: "strategy" | "charte" | "start", input: { files: File[]; url: string; text: string }) {
   const sources: SourceFile[] = [];
   for (const file of input.files.slice(0, MAX_SOURCES)) {
     const res = await fetch(`/api/profiles/${projectId}/sources?name=${encodeURIComponent(file.name.slice(0, 120))}`, { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
@@ -174,10 +174,10 @@ export function JobProgress({ job, worker, onCancel }: { job: MontageJob; worker
   );
 }
 
-export function OldWorkerNote() {
+export function OldWorkerNote({ version = "0.14.1" }: { version?: string }) {
   return (
     <p className="rounded-lg border border-warn/30 bg-warn/10 px-3 py-2 text-[12.5px] text-ink-2">
-      Le programme du Mac doit d&apos;abord être mis à jour (version 0.14.1) : <code className="font-mono text-[11.5px]">git pull</code> puis redémarrer « montage » dans Portly.
+      Le programme du Mac doit d&apos;abord être mis à jour (version {version}) : <code className="font-mono text-[11.5px]">git pull</code> puis redémarrer « montage » dans Portly.
     </p>
   );
 }
