@@ -67,6 +67,9 @@ id = await ask({ track: "musique-du-mac.mp3" });
 assert.equal((await cloud()).status, 204); assert.equal((await mac()).body.job.id, id); drop(id); ok("musique du dossier du Mac : Mac seulement");
 await mac({ tracks: ["a.mp3"] });
 id = await ask(); assert.equal((await cloud()).status, 204); assert.equal((await mac()).body.job.id, id); drop(id); ok("musique au choix du Mac (dossier non vide) : Mac seulement");
+id = await ask(); seen("worker", 2 * 3600_000);
+assert.equal((await cloud()).body.job.id, id); drop(id); ok("musique au choix du Mac, mais Mac muet depuis 2 h : le cloud prend");
+await mac({ tracks: ["a.mp3"] });
 id = await ask({ music: false }); assert.equal((await cloud()).body.job.id, id); drop(id); ok("sans musique : cloud");
 // 8. L'inventaire des rushes du Mac n'est jamais touché par le cloud.
 await req("POST", "/api/montage/rushes/scan", { rushes: [{ path: "/Users/x/a.mp4", name: "a.mp4", size: 1 }] });

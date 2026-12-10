@@ -453,6 +453,8 @@ export const workerKind = (req: Request): WorkerKind => (req.headers.get(WORKER_
 const CLOUD_HEAD_START = 10 * 60_000;
 /** Cloud claims of one request before it is left to the Mac (a render that keeps killing the container). */
 const CLOUD_TRIES = 2;
+/** A Mac quiet for longer than this no longer keeps the reels that would pick a track in its music folder. */
+const MAC_MUSIC_MS = 60 * 60_000;
 
 /** Cloud workers from this version also make carrousels and face-cam edits (METRI-71): older ones only video reels. */
 export const CLOUD_MORE_WORKER = "0.31.0";
@@ -466,7 +468,10 @@ export const CLOUD_MORE_WORKER = "0.31.0";
  */
 export function cloudable(job: MontageJob, version: string | undefined = cloudStatus().version): boolean {
   if ((job.cloudTries ?? 0) >= CLOUD_TRIES) return false;
-  const macMusic = !!readWorker()?.tracks?.length;
+  // « A track of the Mac's folder » waits for the Mac only while it is around: one not heard of for MAC_MUSIC_MS
+  // (off since the cloud took over) no longer holds the reels; the cloud makes them with its own music (or none).
+  const mac = readWorker();
+  const macMusic = !!mac?.tracks?.length && Date.now() - mac.at < MAC_MUSIC_MS;
   if (isVideoJob(job)) {
     if (job.rushIds.length) return false;
     const free = (m: { music?: boolean; track?: string } | undefined) => !m || m.music === false || m.track === "gen" || !!m.track?.startsWith("lib:") || (!m.track && !macMusic);
