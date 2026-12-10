@@ -503,7 +503,7 @@ export function Timeline({
                 >
                   <span className="pointer-events-none block truncate px-2" style={{ lineHeight: `${H.shots - 11}px` }}>
                     <span className="mr-1 font-mono text-ink-3">{k + 1}</span>
-                    {s.speed && s.speed !== 1 && <span className="mr-1 rounded bg-accent/15 px-1 font-mono text-[10px] text-accent">×{s.speed}</span>}
+                    {s.speed && s.speed !== 1 && <span className="mr-1 rounded bg-accent/15 px-1 font-mono text-[10px] text-accent-text">×{s.speed}</span>}
                     {s.text}
                   </span>
                   {/* On a very short shot the two handles would cover it all: zoom in to trim it. */}
@@ -623,7 +623,7 @@ export function Timeline({
           {src && (
             <Track label="Son" h={H.sound} hint={stale ? "avant retouche" : undefined}>
               {wave && !wave.silent ? (
-                <div className="absolute inset-0 text-accent/70">
+                <div className="absolute inset-0 text-accent-text/70">
                   <Waveform wave={wave} pps={pps} height={H.sound - 1} dim={stale} />
                 </div>
               ) : (

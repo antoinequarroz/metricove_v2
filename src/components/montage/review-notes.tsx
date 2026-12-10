@@ -88,7 +88,7 @@ export function ReviewNotesPanel({
     <div className="rounded-xl border border-line bg-surface p-3">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <span className="flex items-center gap-1.5 text-[12.5px] font-medium">
-          <MessageSquarePlus className="size-3.5 text-accent" /> Retours
+          <MessageSquarePlus className="size-3.5 text-accent-text" /> Retours
         </span>
         <Segmented<"open" | "resolved">
           label="Retours affichés"
@@ -169,11 +169,11 @@ function NoteRow({ jobId, n, here, autoFocus, api, onSeek }: { jobId: string; n:
       )}
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-3">
-          <button onClick={() => onSeek(n.version, n.t)} className="tabular font-mono hover:text-accent" title="Aller à ce moment">
+          <button onClick={() => onSeek(n.version, n.t)} className="tabular font-mono hover:text-accent-text" title="Aller à ce moment">
             {here ? "" : `v${n.version} · `}
             {fmtSec(n.t)}
           </button>
-          {n.target && <span className="truncate rounded bg-accent/10 px-1.5 py-px text-accent">{n.target.label}</span>}
+          {n.target && <span className="truncate rounded bg-accent/10 px-1.5 py-px text-accent-text">{n.target.label}</span>}
           {n.sentIn && <span className="rounded bg-ink/5 px-1.5 py-px">Envoyé pour la v{n.sentIn}</span>}
         </div>
         <input

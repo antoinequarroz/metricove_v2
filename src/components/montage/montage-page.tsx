@@ -59,7 +59,7 @@ export function MontagePage() {
                 onClick={() => setCreating(true)}
                 className="flex w-full flex-col items-center gap-2 rounded-xl border border-dashed border-line-strong px-6 py-10 text-center hover:border-accent/50"
               >
-                <span className="flex size-10 items-center justify-center rounded-xl bg-accent-soft text-accent">
+                <span className="flex size-10 items-center justify-center rounded-xl bg-accent-soft text-accent-text">
                   <Scissors className="size-5" />
                 </span>
                 <span className="text-[14px] font-medium">Ton premier montage</span>
@@ -191,14 +191,14 @@ function NewMontage({ rushes, preset, script, onCancel, onCreated }: { rushes: R
   return (
     <form onSubmit={submit} className="rise rounded-2xl border border-accent/40 bg-surface p-5 shadow-card">
       <div className="mb-4 flex items-center gap-2">
-        <Wand2 className="size-4 text-accent" />
+        <Wand2 className="size-4 text-accent-text" />
         <h2 className="text-[14px] font-semibold">Nouveau montage</h2>
       </div>
 
       <div className="mb-2 flex items-baseline gap-2">
         <p className="text-[12px] font-medium text-ink-2">1. Rushes</p>
         <span className="text-[11.5px] text-ink-3">{selected.length} choisi{selected.length > 1 ? "s" : ""}</span>
-        <Link href="/videos/studio" className="ml-auto inline-flex items-center gap-1 text-[12px] font-medium text-accent">
+        <Link href="/videos/studio" className="ml-auto inline-flex items-center gap-1 text-[12px] font-medium text-accent-text">
           <Clapperboard className="size-3.5" /> Me filmer
         </Link>
       </div>
@@ -228,10 +228,10 @@ function NewMontage({ rushes, preset, script, onCancel, onCreated }: { rushes: R
                   {r.duration !== undefined && (
                     <span className="tabular absolute right-1.5 bottom-1.5 rounded bg-black/60 px-1 font-mono text-[10.5px] text-white">{fmtSec(r.duration)}</span>
                   )}
-                  <span className={cn("absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-md border", on ? "border-accent bg-accent text-white" : "border-white/60 bg-black/30")}>
+                  <span className={cn("absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-md border", on ? "border-accent bg-accent text-accent-ink" : "border-white/60 bg-black/30")}>
                     {on && <Check className="size-3.5" strokeWidth={3} />}
                   </span>
-                  {r.origin === "upload" && <span className="absolute top-1.5 left-1.5 rounded bg-accent px-1 text-[10px] font-medium text-white">Studio</span>}
+                  {r.origin === "upload" && <span className="absolute top-1.5 left-1.5 rounded bg-accent px-1 text-[10px] font-medium text-accent-ink">Studio</span>}
                 </div>
                 <div className="px-2 py-1.5">
                   <p className="truncate text-[12px] font-medium">{r.name}</p>

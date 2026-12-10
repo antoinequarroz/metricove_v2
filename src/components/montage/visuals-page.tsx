@@ -667,7 +667,7 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
                     <JobProgress job={reel} worker={data?.worker} className="border-0 bg-transparent p-0" />
                   ) : (
                     <p className="flex items-center gap-2 text-[13px] font-medium" aria-live="polite">
-                      <Loader2 className="size-4 shrink-0 animate-spin text-accent" />
+                      <Loader2 className="size-4 shrink-0 animate-spin text-accent-text" />
                       Envoi de la demande…
                     </p>
                   )}
@@ -680,7 +680,7 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
                   <div className="flex flex-wrap gap-2">
                     {editing.slice(0, 6).map((j) => (
                       <Link key={j.id} href={`/videos/montage/${j.id}`} className="press flex min-w-0 max-w-full items-center gap-2 rounded-lg border border-line-strong px-3 py-1.5 text-[12.5px] hover:border-accent/50 lg:flex-[1_1_240px]">
-                        <Clapperboard className="size-3.5 shrink-0 text-accent" />
+                        <Clapperboard className="size-3.5 shrink-0 text-accent-text" />
                         <span className="min-w-0 max-w-[220px] truncate lg:max-w-none lg:flex-1" title={j.title}>
                           {j.title}
                         </span>
@@ -710,7 +710,7 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
                 </div>
               )}
               <div className="flex min-w-0 flex-col gap-4 min-[112.5rem]:block min-[112.5rem]:columns-2 min-[112.5rem]:gap-4 min-[112.5rem]:[&>*]:mb-4 min-[112.5rem]:[&>*]:break-inside-avoid">
-              <Panel title="Écrit par Claude" icon={<Sparkles className="size-3.5 text-accent" />}>
+              <Panel title="Écrit par Claude" icon={<Sparkles className="size-3.5 text-accent-text" />}>
                 <textarea
                   value={idea}
                   onChange={(e) => setIdea(e.target.value)}
@@ -738,7 +738,7 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
                     </Button>
                   ) : (
                     <Button className="ml-auto" onClick={askClaude} disabled={!idea.trim() || asking || workerOld}>
-                      <Sparkles className="size-4 text-accent" />
+                      <Sparkles className="size-4 text-accent-text" />
                       {motion ? "Écrire les scènes" : "Écrire le post"}
                     </Button>
                   )}
@@ -758,7 +758,7 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
                     <div className="scroll-thin flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
                       {projectIdeas.map((i) => (
                         <button key={i.id} type="button" onClick={() => setIdea(i.text)} title="Reprendre cette idée" className="press max-w-full truncate rounded-full border border-line-strong bg-surface px-2.5 py-0.5 text-[11.5px] text-ink-2 hover:text-ink">
-                          <Lightbulb className="mr-1 inline size-3 text-accent" />
+                          <Lightbulb className="mr-1 inline size-3 text-accent-text" />
                           {i.text}
                         </button>
                       ))}
@@ -775,7 +775,7 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
                         title="Reprendre ce post écrit par Claude"
                         className="press max-w-full truncate rounded-full border border-line-strong bg-surface px-2.5 py-0.5 text-[11.5px] text-ink-2 hover:text-ink"
                       >
-                        <Sparkles className="mr-1 inline size-3 text-accent" />
+                        <Sparkles className="mr-1 inline size-3 text-accent-text" />
                         {j.title.replace(/^Post : /, "")}
                       </button>
                     ))}
@@ -894,7 +894,7 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
               </Panel>
               )}
 
-              <Panel title={motion ? "Style du reel" : "Style de tous les visuels"} icon={<Palette className="size-3.5 text-accent" />}>
+              <Panel title={motion ? "Style du reel" : "Style de tous les visuels"} icon={<Palette className="size-3.5 text-accent-text" />}>
                 {projects.length > 0 && (
                   <Field label="Profil de style">
                     <div className="flex flex-wrap items-center gap-2">
@@ -927,7 +927,7 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
                     </div>
                     <span className="text-[11.5px] text-ink-3">
                       {styled ? (lookChanged ? "Modifié pour ce post seulement, tant que tu n'enregistres pas." : "Couleurs, texte, signature et ton de Claude viennent du projet.") : "Choisis un projet pour reprendre son style."}{" "}
-                      <Link href="/projets" className="font-medium text-accent">
+                      <Link href="/projets" className="font-medium text-accent-text">
                         Styles des projets
                       </Link>
                     </span>

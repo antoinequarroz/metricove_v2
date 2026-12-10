@@ -121,7 +121,7 @@ export function TranscriptPanel({
               <div className="min-w-0 flex-1">
                 <div className="mb-0.5 flex items-center gap-2 text-[11px] text-ink-3">
                   {p ? (
-                    <button onClick={() => onSeek(p.start)} className="tabular font-mono hover:text-accent">
+                    <button onClick={() => onSeek(p.start)} className="tabular font-mono hover:text-accent-text">
                       {fmtSec(p.start)}
                     </button>
                   ) : (
@@ -172,7 +172,7 @@ export function TranscriptPanel({
                                 "rounded px-px enabled:hover:bg-accent-soft enabled:hover:text-ink",
                                 w.cut && "text-ink-3 line-through decoration-ink-3/70",
                                 live === id && !on && "bg-accent/20 text-ink",
-                                on && "bg-accent text-white enabled:hover:bg-accent enabled:hover:text-white",
+                                on && "bg-accent text-accent-ink enabled:hover:bg-accent enabled:hover:text-accent-ink",
                               )}
                             >
                               {w.w}

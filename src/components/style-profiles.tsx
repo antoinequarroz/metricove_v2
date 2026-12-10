@@ -26,7 +26,7 @@ export function StyleProfiles() {
   const count = styles ? Object.values(styles).reduce((n, l) => n + l.length, 0) : undefined;
   return (
     <div className="flex flex-wrap items-center gap-3 px-4 py-3">
-      <Palette className="size-4 shrink-0 text-accent" />
+      <Palette className="size-4 shrink-0 text-accent-text" />
       <p className="min-w-0 flex-1 text-[13px] text-ink-2">
         {count === undefined ? "Lecture des styles…" : `${count} style${count > 1 ? "s" : ""} pour ${projects.length} projet${projects.length > 1 ? "s" : ""}.`} Chaque projet a un style par défaut et peut en avoir d&apos;autres (podcast, clips…), dans sa page, onglet « Style et charte ».
       </p>
@@ -296,7 +296,7 @@ function References({ project, profile, draft, setDraft, hooks }: { project: Pro
           <div className="flex flex-wrap gap-1.5">
             {draft.ideas.map((e) => (
               <span key={e.id} className="flex max-w-full items-center gap-1 rounded-full border border-line-strong bg-surface py-0.5 pr-1 pl-2.5 text-[12px] text-ink-2">
-                <Lightbulb className="size-3 shrink-0 text-accent" />
+                <Lightbulb className="size-3 shrink-0 text-accent-text" />
                 <span className="truncate">{e.text}</span>
                 <button type="button" onClick={() => setDraft((d) => ({ ...d, ideas: d.ideas.filter((x) => x.id !== e.id) }))} aria-label={`Retirer l'idée ${e.text}`} className="press grid size-5 shrink-0 place-items-center rounded-full text-ink-3 hover:text-danger">
                   <X className="size-3" />
@@ -373,7 +373,7 @@ function CharteImport({ project, draft, setDraft, fonts }: { project: Project; d
     return (
       <div className="rise flex flex-col gap-3 rounded-xl border border-accent/30 bg-accent-soft/40 p-3">
         <div className="flex items-center gap-2">
-          <Sparkles className="size-4 text-accent" />
+          <Sparkles className="size-4 text-accent-text" />
           <p className="min-w-0 flex-1 text-[13px] font-medium">Style tiré de la charte</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-[120px_minmax(0,1fr)]">
@@ -421,7 +421,7 @@ function CharteImport({ project, draft, setDraft, fonts }: { project: Project; d
   if (!open)
     return (
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface-2/50 px-3 py-2.5">
-        <Palette className="size-4 shrink-0 text-accent" />
+        <Palette className="size-4 shrink-0 text-accent-text" />
         <p className="min-w-0 flex-1 text-[12.5px] text-ink-2">Une charte graphique ? Claude en tire les couleurs, la police et le logo.</p>
         <Button size="sm" onClick={() => setOpen(true)}>
           Importer une charte

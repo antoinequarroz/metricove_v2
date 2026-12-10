@@ -92,7 +92,7 @@ function Card({ title, hint, icon, children, delay = 0, aside }: { title: string
   return (
     <section className="rise overflow-hidden rounded-xl border border-line bg-surface shadow-card" style={{ animationDelay: `${delay}ms` }}>
       <header className="flex items-start gap-3 border-b border-line px-4 py-3.5">
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent">{icon}</span>
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent-text">{icon}</span>
         <div className="min-w-0 flex-1">
           <h2 className="text-[15px] font-semibold">{title}</h2>
           <p className="text-[12.5px] text-ink-3">{hint}</p>
@@ -260,7 +260,7 @@ function StrategyReading({ project, job, result, current, ideas, tone, save, onD
   return (
     <div className="rise flex flex-col gap-3 rounded-xl border border-accent/30 bg-accent-soft/40 p-3">
       <div className="flex items-center gap-2">
-        <Sparkles className="size-4 text-accent" />
+        <Sparkles className="size-4 text-accent-text" />
         <p className="min-w-0 flex-1 text-[13px] font-medium">Claude a lu « {name} »</p>
       </div>
       <pre className="scroll-thin max-h-72 overflow-y-auto whitespace-pre-wrap rounded-lg border border-line bg-surface px-3 py-2.5 font-sans text-[12.5px] leading-relaxed text-ink-2">{result.strategy}</pre>
@@ -272,7 +272,7 @@ function StrategyReading({ project, job, result, current, ideas, tone, save, onD
               const on = kept.includes(i);
               return (
                 <button key={i} type="button" onClick={() => setKept((k) => (on ? k.filter((x) => x !== i) : [...k, i]))} aria-pressed={on} className={cn("press flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-left text-[12px]", on ? "border-accent/40 bg-surface text-ink" : "border-line-strong text-ink-3 line-through decoration-ink-3/50")}>
-                  {on ? <Check className="size-3 shrink-0 text-accent" /> : <Lightbulb className="size-3 shrink-0" />}
+                  {on ? <Check className="size-3 shrink-0 text-accent-text" /> : <Lightbulb className="size-3 shrink-0" />}
                   <span className="truncate">{i}</span>
                 </button>
               );
@@ -413,7 +413,7 @@ function PlanCard({ project, hasStrategy, ideas, save }: { project: Project; has
                       onClick={() => setFormats((all) => (on ? (all.length > 1 ? all.filter((x) => x !== f.value) : all) : [...all, f.value]))}
                       className={cn("press flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] font-medium transition-[background-color,border-color,color] duration-150", on ? "border-accent/40 bg-accent-soft text-ink" : "border-line-strong text-ink-3 hover:text-ink")}
                     >
-                      <Icon className={cn("size-3.5", on && "text-accent")} />
+                      <Icon className={cn("size-3.5", on && "text-accent-text")} />
                       {f.label}
                     </button>
                   );
@@ -515,7 +515,7 @@ function PlanResult({ project, job, items, notes, ideas, save }: { project: Proj
       </div>
       {p?.adjusted?.length ? (
         <p className="flex items-start gap-2 text-[12.5px] text-ink-2">
-          <TrendingUp className="mt-0.5 size-3.5 shrink-0 text-accent" />
+          <TrendingUp className="mt-0.5 size-3.5 shrink-0 text-accent-text" />
           <span>Ajusté selon tes résultats : {p.adjusted.join(" · ")}.</span>
         </p>
       ) : null}
@@ -612,7 +612,7 @@ function PlanChanges({ changes, refused, onToggle }: { changes: PlanChange[] | u
   return (
     <div className="rounded-lg border border-line bg-surface-2/50 px-3 py-2.5">
       <p className="flex items-center gap-2 text-[12.5px] font-medium">
-        <TrendingUp className="size-3.5 text-accent" />
+        <TrendingUp className="size-3.5 text-accent-text" />
         Ajusté selon tes résultats
         <span className="font-normal text-ink-3">· décoche ce que tu refuses</span>
       </p>
@@ -779,7 +779,7 @@ function MonthPlanCard({ project, hasStrategy }: { project: Project; hasStrategy
         <>
           <p className="flex flex-wrap items-center gap-2 text-[12.5px]">
             {isProposal ? (
-              <span className="rounded-md bg-accent-soft px-1.5 py-0.5 font-medium text-accent">Proposé par Claude</span>
+              <span className="rounded-md bg-accent-soft px-1.5 py-0.5 font-medium text-accent-text">Proposé par Claude</span>
             ) : (
               <span className="flex items-center gap-1 rounded-md bg-surface-2 px-1.5 py-0.5 font-medium text-ink-2">
                 <Check className="size-3" />
@@ -983,7 +983,7 @@ function WeeklyIdeasBox({ projectId }: { projectId: string }) {
   return (
     <div className="rounded-lg border border-line bg-surface-2/50">
       <label className="flex cursor-pointer items-center gap-3 px-3 py-2.5">
-        <CalendarCheck className="size-4 shrink-0 text-accent" />
+        <CalendarCheck className="size-4 shrink-0 text-accent-text" />
         <span className="min-w-0 flex-1">
           <span className="block text-[13px] font-medium">Remplir la semaine chaque lundi à 6 h</span>
           <span className="block text-[12px] text-ink-3">Claude propose les posts d&apos;après ce plan, chacun avec un format. Ils arrivent dans « À valider », rien ne part sans toi.</span>
@@ -1004,7 +1004,7 @@ function WeeklyIdeasBox({ projectId }: { projectId: string }) {
             ) : w.lastAt && w.lastCount ? (
               <>
                 {w.lastCount} post{w.lastCount > 1 ? "s préparés" : " préparé"} le {format(new Date(w.lastAt), "EEEE d MMMM", { locale: fr })} ·{" "}
-                <Link href="/a-valider" className="font-medium text-accent">
+                <Link href="/a-valider" className="font-medium text-accent-text">
                   Ouvrir « À valider »
                 </Link>
               </>

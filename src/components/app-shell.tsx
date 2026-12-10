@@ -183,14 +183,14 @@ function Sidebar({ suite }: { suite: SuiteApp[] }) {
                 soon && "pointer-events-none opacity-55",
               )}
             >
-              <Icon className={cn("size-4", active ? "text-accent" : "text-ink-3")} strokeWidth={2} />
+              <Icon className={cn("size-4", active ? "text-accent-text" : "text-ink-3")} strokeWidth={2} />
               {label}
               {soon && <span className="ml-auto text-[10.5px] text-ink-3">Bientôt</span>}
               {countKey && counts[countKey] > 0 && (
                 <span
                   className={cn(
                     "tabular ml-auto rounded-full px-1.5 text-[11px] font-medium",
-                    countKey === "review" ? "bg-review-soft text-review" : "bg-accent-soft text-accent",
+                    countKey === "review" ? "bg-review-soft text-review" : "bg-accent-soft text-accent-text",
                   )}
                 >
                   {counts[countKey]}
@@ -238,7 +238,7 @@ function Sidebar({ suite }: { suite: SuiteApp[] }) {
                   <span
                     className={cn(
                       "flex size-3.5 items-center justify-center rounded-[4px] border transition-colors duration-150",
-                      off ? "border-line-strong" : "border-accent bg-accent text-white",
+                      off ? "border-line-strong" : "border-accent bg-accent text-accent-ink",
                     )}
                   >
                     {!off && (
@@ -282,9 +282,9 @@ function StartLink({ active }: { active: boolean }) {
         active ? "bg-surface font-medium text-ink shadow-card" : "text-ink-2 hover:bg-ink/[0.04] hover:text-ink",
       )}
     >
-      <Sparkles className="size-4 text-accent" strokeWidth={2} />
+      <Sparkles className="size-4 text-accent-text" strokeWidth={2} />
       Bien démarrer
-      <span className="tabular ml-auto rounded-full bg-accent-soft px-1.5 text-[11px] font-medium text-accent">
+      <span className="tabular ml-auto rounded-full bg-accent-soft px-1.5 text-[11px] font-medium text-accent-text">
         {o.progress}/{o.total}
       </span>
     </Link>
@@ -360,7 +360,7 @@ function MobileBar({ suite }: { suite: SuiteApp[] }) {
           key={href}
           href={href}
           aria-label={label}
-          className={cn("flex size-9 items-center justify-center rounded-lg", pathname.startsWith(href) ? "bg-surface text-accent shadow-card" : "text-ink-3")}
+          className={cn("flex size-9 items-center justify-center rounded-lg", pathname.startsWith(href) ? "bg-surface text-accent-text shadow-card" : "text-ink-3")}
         >
           <Icon className="size-[18px]" />
         </Link>

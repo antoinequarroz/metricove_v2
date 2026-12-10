@@ -236,7 +236,7 @@ export function StatsPage() {
                 <div className="mb-2 flex flex-wrap items-center gap-2">
                   <h2 className="text-[13px] font-semibold">Posts</h2>
                   {onlyAccount && (
-                    <button onClick={() => setOnly(null)} className="press rounded-full bg-accent-soft px-2 py-0.5 text-[11.5px] font-medium text-accent">
+                    <button onClick={() => setOnly(null)} className="press rounded-full bg-accent-soft px-2 py-0.5 text-[11.5px] font-medium text-accent-text">
                       @{onlyAccount.handle} ×
                     </button>
                   )}
@@ -325,7 +325,7 @@ function Sparkline({ values }: { values: number[] }) {
   const span = Math.max(...values) - min || 1;
   const d = values.map((v, i) => `${i ? "L" : "M"}${((i / (values.length - 1)) * w).toFixed(1)} ${(h - 2 - ((v - min) / span) * (h - 4)).toFixed(1)}`).join(" ");
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="text-accent" aria-hidden>
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="text-accent-text" aria-hidden>
       <path d={d} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
@@ -354,7 +354,7 @@ function PostRow({ post: p, account, first, viaMetricove }: { post: PostStat; ac
             {account && ` · @${account.handle}`}
             {p.publishedAt && ` · ${fmt(p.publishedAt, "d MMM")}`}
           </span>
-          {viaMetricove && <span className="shrink-0 rounded bg-accent-soft px-1.5 py-px text-[10.5px] font-medium text-accent">Metricove</span>}
+          {viaMetricove && <span className="shrink-0 rounded bg-accent-soft px-1.5 py-px text-[10.5px] font-medium text-accent-text">Metricove</span>}
         </div>
       </div>
       <Metric Icon={Eye} value={p.views} label="vues" strong />

@@ -121,7 +121,7 @@ export function VideosPage() {
           </div>
         )}
         <div className="mb-5 flex items-center gap-3 rounded-xl border border-line bg-surface-2/60 px-4 py-3">
-          <span className="flex size-8 items-center justify-center rounded-lg bg-accent-soft text-accent">
+          <span className="flex size-8 items-center justify-center rounded-lg bg-accent-soft text-accent-text">
             <FolderSync className="size-4" />
           </span>
           <div className="min-w-0 flex-1 text-[13px]">
@@ -164,7 +164,7 @@ export function VideosPage() {
                   )}
                   <SourceTag source={m.source} onMedia className="absolute top-2 left-2" />
                   {uses.length === 0 && (
-                    <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-full bg-accent px-1.5 py-px text-[10.5px] font-medium text-white">
+                    <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-full bg-accent px-1.5 py-px text-[10.5px] font-medium text-accent-ink">
                       <Sparkles className="size-3" /> Nouveau
                     </span>
                   )}
@@ -187,7 +187,7 @@ export function VideosPage() {
                   ·<span>{fmt(m.createdAt, "d MMM")}</span>
                 </p>
                 <div className="mt-1 flex items-center">
-                  <p className={cn("text-[12px]", uses.length ? "text-ink-2" : "text-accent")}>
+                  <p className={cn("text-[12px]", uses.length ? "text-ink-2" : "text-accent-text")}>
                     {uses.length ? `Dans ${uses.length} post${uses.length > 1 ? "s" : ""}` : "Pas encore programmé"}
                   </p>
                   {uses.length === 0 && (

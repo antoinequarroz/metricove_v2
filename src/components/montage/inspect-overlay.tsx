@@ -129,7 +129,7 @@ export function InspectOverlay({
             Position {pct(el.x + el.w / 2)} · {pct(el.y + el.h / 2)} — taille {pct(el.w)} × {pct(el.h)} de l&apos;image
           </p>
           <div className="flex flex-wrap gap-1.5">
-            <button onClick={() => onComment(el)} className="press inline-flex h-7 items-center gap-1.5 rounded-md bg-accent px-2.5 font-medium text-white">
+            <button onClick={() => onComment(el)} className="press inline-flex h-7 items-center gap-1.5 rounded-md bg-accent px-2.5 font-medium text-accent-ink">
               <MessageSquarePlus className="size-3.5" /> Commenter
             </button>
             {el.kind !== "face" && (

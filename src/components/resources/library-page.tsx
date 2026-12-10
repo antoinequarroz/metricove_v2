@@ -215,7 +215,7 @@ function SoundRow({ item, first, on, label, onPick }: { item: LibraryItem; first
   return (
     <div role="button" tabIndex={0} onClick={onPick} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onPick())} className={cn("flex cursor-pointer items-center gap-3 px-3 py-2.5 outline-none hover:bg-ink/[0.03] focus-visible:bg-ink/[0.04]", !first && "border-t border-line", on && "bg-accent-soft/40")}>
       <audio ref={audio} src={fileUrl(item)} preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} onLoadedMetadata={(e) => setLength(e.currentTarget.duration)} />
-      <button type="button" onClick={toggle} aria-label={playing ? `Arrêter ${item.name}` : `Écouter ${item.name}`} className="press grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-accent">
+      <button type="button" onClick={toggle} aria-label={playing ? `Arrêter ${item.name}` : `Écouter ${item.name}`} className="press grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-accent-text">
         {playing ? <Pause className="size-3.5" /> : <Play className="size-3.5 translate-x-px" />}
       </button>
       <span className="min-w-0 flex-1">

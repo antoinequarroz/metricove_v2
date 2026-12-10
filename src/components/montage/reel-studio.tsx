@@ -1020,7 +1020,7 @@ function StartFrom({ ideas, projectName, posts, onIdea, onPost }: { ideas: { id:
       {published.length > 0 && (
         <Popover.Root open={open} onOpenChange={setOpen}>
           <Popover.Trigger className={cn(chip, "data-[popup-open]:border-accent/60")}>
-            <Newspaper className="size-3.5 shrink-0 text-accent" />
+            <Newspaper className="size-3.5 shrink-0 text-accent-text" />
             Partir d&apos;un post publié
           </Popover.Trigger>
           <Popover.Portal>
@@ -1048,7 +1048,7 @@ function StartFrom({ ideas, projectName, posts, onIdea, onPost }: { ideas: { id:
       {ideas.length > 0 && <span className="shrink-0 pl-1 text-[11.5px] text-ink-3">Idées de {projectName ?? "ce projet"}</span>}
       {ideas.map((i) => (
         <button key={i.id} type="button" onClick={() => onIdea(i.text)} title={i.text} className={chip}>
-          <Lightbulb className="size-3 shrink-0 text-accent" />
+          <Lightbulb className="size-3 shrink-0 text-accent-text" />
           <span className="truncate">{i.text}</span>
         </button>
       ))}
@@ -1165,7 +1165,7 @@ function MyVideos({ jobs, current, onPick }: { jobs: MontageJob[]; current: stri
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger disabled={!jobs.length} className="press inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 text-[12.5px] font-medium text-ink shadow-card hover:bg-surface-2 disabled:opacity-50 data-[popup-open]:border-accent/60">
-        <Clapperboard className="size-3.5 text-accent" />
+        <Clapperboard className="size-3.5 text-accent-text" />
         Mes vidéos
         <span className="tabular rounded-full bg-ink/6 px-1.5 text-[11px] text-ink-2">{jobs.length}</span>
       </Popover.Trigger>

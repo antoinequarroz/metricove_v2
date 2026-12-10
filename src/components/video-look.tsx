@@ -44,7 +44,7 @@ export function VideoLookControls({ look, onChange }: { look: Look; onChange: (v
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface-2/40 p-3">
       <div className="flex items-center gap-2">
-        <Clapperboard className="size-3.5 text-accent" />
+        <Clapperboard className="size-3.5 text-accent-text" />
         <span className="text-[12.5px] font-medium">Look des vidéos</span>
         <span className="text-[11.5px] text-ink-3">sous-titres, accroche et cartes des montages faits avec ce style</span>
         {look.video && (

@@ -394,7 +394,7 @@ export function ReelReview({ job, worker, refresh }: { job: MontageJob; worker: 
         <div className="flex items-center gap-3 rounded-xl border border-ok/40 bg-ok/8 px-4 py-2.5 text-[13px]">
           <Check className="size-4 text-ok" />
           <span className="flex-1">Le reel est dans ta bibliothèque. Programme-le sur tes comptes quand tu veux.</span>
-          <Link href="/videos" className="font-medium text-accent">
+          <Link href="/videos" className="font-medium text-accent-text">
             Voir la bibliothèque
           </Link>
         </div>
@@ -425,7 +425,7 @@ export function ReelReview({ job, worker, refresh }: { job: MontageJob; worker: 
         <span className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-accent bg-accent-soft pr-1 pl-0.5 text-[12px] font-medium">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={cover.url} alt="" className="h-6 w-auto rounded-md" />
-          <button onClick={() => seek(cover.t)} className="tabular font-mono hover:text-accent" title="Aller à cette image">
+          <button onClick={() => seek(cover.t)} className="tabular font-mono hover:text-accent-text" title="Aller à cette image">
             {fmtSec(cover.t)}
           </button>
           <button onClick={() => (URL.revokeObjectURL(cover.url), setCover(null))} aria-label="Retirer la couverture" className="press grid size-5 place-items-center rounded-md text-ink-3 hover:text-ink">
@@ -477,7 +477,7 @@ export function ReelReview({ job, worker, refresh }: { job: MontageJob; worker: 
           </div>
         ) : !version || !draft ? (
           <div className="m-6 rounded-2xl border border-dashed border-line-strong px-6 py-12 text-center text-[13px] text-ink-3">
-            <Sparkles className="mx-auto mb-2 size-5 text-accent" />
+            <Sparkles className="mx-auto mb-2 size-5 text-accent-text" />
             {job.status === "failed" ? "Aucune version à montrer." : "Ton Mac anime le reel. Il arrive ici dès qu'il est prêt, tu pourras le retoucher avant de le valider."}
           </div>
         ) : (
@@ -548,7 +548,7 @@ export function ReelReview({ job, worker, refresh }: { job: MontageJob; worker: 
                 {version.notes && tab === "claude" && (
                   <div className="rounded-xl border border-line bg-surface-2/60 px-3.5 py-2.5 text-[12.5px] leading-relaxed whitespace-pre-line text-ink-2">
                     <p className="mb-0.5 flex items-center gap-1.5 font-medium text-ink">
-                      <Sparkles className="size-3.5 text-accent" /> {version.by === "claude" ? (version.n === versions[0]?.n ? "À savoir sur cette version" : "Ce que Claude a changé") : "Modifié à la main"}
+                      <Sparkles className="size-3.5 text-accent-text" /> {version.by === "claude" ? (version.n === versions[0]?.n ? "À savoir sur cette version" : "Ce que Claude a changé") : "Modifié à la main"}
                     </p>
                     {version.notes}
                   </div>
@@ -557,7 +557,7 @@ export function ReelReview({ job, worker, refresh }: { job: MontageJob; worker: 
                 {tab === "claude" && (
                   <div className="rounded-xl border border-line bg-surface p-3">
                     <p className="mb-2 flex items-center gap-1.5 text-[12.5px] font-medium">
-                      <MessageSquareText className="size-3.5 text-accent" /> Demander une modification à Claude
+                      <MessageSquareText className="size-3.5 text-accent-text" /> Demander une modification à Claude
                     </p>
                     <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[12px]">
                       {range ? (
@@ -597,7 +597,7 @@ export function ReelReview({ job, worker, refresh }: { job: MontageJob; worker: 
                                 <PenLine className="size-3.5" />
                               </span>
                             )}
-                            <button onClick={() => seek(m.t)} className="tabular shrink-0 font-mono text-[11px] text-ink-3 hover:text-accent">
+                            <button onClick={() => seek(m.t)} className="tabular shrink-0 font-mono text-[11px] text-ink-3 hover:text-accent-text">
                               {fmtSec(m.t)}
                             </button>
                             <input
@@ -650,7 +650,7 @@ export function ReelReview({ job, worker, refresh }: { job: MontageJob; worker: 
                               {s.cut ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
                             </button>
                             {at ? (
-                              <button onClick={() => seek(at.start + 0.05)} className="tabular font-mono hover:text-accent">
+                              <button onClick={() => seek(at.start + 0.05)} className="tabular font-mono hover:text-accent-text">
                                 Scène {at.index + 1} · {fmtT(at.start)}
                               </button>
                             ) : (
@@ -709,7 +709,7 @@ export function ReelReview({ job, worker, refresh }: { job: MontageJob; worker: 
                 {tab === "sound" && (
                   <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-3 text-[13px]">
                     <p className="flex items-center gap-1.5 text-[12.5px] font-medium">
-                      <Music className="size-3.5 text-accent" /> Musique
+                      <Music className="size-3.5 text-accent-text" /> Musique
                     </p>
                     <Toggle label="Mettre une musique de ton dossier sous le reel" checked={draft.music} onChange={(music) => edit({ ...draft, music })} />
                     <label className="flex items-center gap-2 text-[12px] text-ink-2">

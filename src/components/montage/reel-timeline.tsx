@@ -291,7 +291,7 @@ export function ReelTimeline({
                   onClick={() => onSeek(m.t)}
                   title={m.text || "Note dessinée"}
                   aria-label={`Note à ${fmtSec(m.t)}`}
-                  className="absolute top-0.5 z-10 grid size-4 -translate-x-1/2 place-items-center rounded-full bg-accent text-white shadow-card"
+                  className="absolute top-0.5 z-10 grid size-4 -translate-x-1/2 place-items-center rounded-full bg-accent text-accent-ink shadow-card"
                   style={{ left: m.t * pps }}
                 >
                   <PenLine className="size-2.5" />
@@ -334,7 +334,7 @@ export function ReelTimeline({
                 >
                   <p className="pointer-events-none flex items-center gap-1 text-[10px] leading-4 font-medium whitespace-nowrap text-ink-3">
                     <span className="tabular font-mono">{p.index + 1}</span>
-                    {p.scene.custom && <Sparkles className="size-2.5 shrink-0 text-accent" />}
+                    {p.scene.custom && <Sparkles className="size-2.5 shrink-0 text-accent-text" />}
                     {/* A short block (1,5 to 3 s at the smallest zoom) keeps its number; the length is in its tooltip. */}
                     {width >= 56 && <span className="tabular ml-auto font-mono">{fmtLen(len)}</span>}
                   </p>
@@ -364,7 +364,7 @@ export function ReelTimeline({
           {/* Sound */}
           <Row label="Son" h="h-7" last>
             {wave && !wave.silent ? (
-              <div className="absolute inset-0 text-accent/70">
+              <div className="absolute inset-0 text-accent-text/70">
                 <Waveform wave={wave} pps={pps} height={28} dim={stale} />
               </div>
             ) : (

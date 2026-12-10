@@ -61,7 +61,7 @@ export function CaptionsEditor({
     <div className="flex flex-col gap-3">
       <Section
         title="Style des sous-titres"
-        icon={<Type className="size-3.5 text-accent" />}
+        icon={<Type className="size-3.5 text-accent-text" />}
         action={
           onSaveStyle && (
             <Button size="sm" variant="ghost" onClick={() => onSaveStyle(style)} title="Les prochains montages de ce projet partiront de ce style">
@@ -194,7 +194,7 @@ export function CaptionsEditor({
           const hi = after ? after.from - 1 : s.words!.length - 1;
           return (
             <li key={`${s.id}-${b.from}`} className={cn("flex gap-3 rounded-lg border px-2.5 py-1.5", live ? "border-accent/50 bg-accent-soft/50" : "border-line bg-surface")}>
-              <button onClick={() => onSeek(b.start)} className="tabular w-9 shrink-0 pt-0.5 text-left font-mono text-[11px] text-ink-3 hover:text-accent" aria-label={`Aller au bloc ${k + 1}`}>
+              <button onClick={() => onSeek(b.start)} className="tabular w-9 shrink-0 pt-0.5 text-left font-mono text-[11px] text-ink-3 hover:text-accent-text" aria-label={`Aller au bloc ${k + 1}`}>
                 {fmtSec(b.start)}
               </button>
               <p className="min-w-0 flex-1 text-[13.5px] leading-relaxed">

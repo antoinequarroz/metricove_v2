@@ -570,7 +570,7 @@ function ComposerForm() {
                   onClick={suggest}
                   disabled={!!thinking || locked}
                   title={caption.trim() ? "Claude se sert de ton texte comme consigne" : videoId ? "Claude écoute la vidéo et écrit la description" : "Claude écrit la description"}
-                  className="press ml-auto inline-flex max-w-[60%] items-center gap-1.5 rounded-md px-2 py-1 text-[12px] font-medium text-accent hover:bg-accent-soft disabled:opacity-70"
+                  className="press ml-auto inline-flex max-w-[60%] items-center gap-1.5 rounded-md px-2 py-1 text-[12px] font-medium text-accent-text hover:bg-accent-soft disabled:opacity-70"
                 >
                   <Sparkles className={cn("size-3.5 shrink-0", thinking && "animate-pulse")} />
                   <span className="truncate">{thinking ?? (caption.trim() ? "Réécrire avec Claude" : "Proposer avec Claude")}</span>

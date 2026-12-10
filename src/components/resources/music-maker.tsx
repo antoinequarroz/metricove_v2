@@ -71,7 +71,7 @@ export function MusicMaker({ styleRef, onDone }: { styleRef?: string; onDone: ()
     <div className="mb-4">
       {!open ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5">
-          <Music className="size-4 shrink-0 text-accent" />
+          <Music className="size-4 shrink-0 text-accent-text" />
           <p className="min-w-0 flex-1 text-[12.5px] text-ink-2">Décris l&apos;ambiance : ElevenLabs ou Google Lyria compose une vraie musique, sans voix, et la range ici.</p>
           <Button size="sm" onClick={() => setOpen(true)}>
             <Music className="size-3.5" />
@@ -81,7 +81,7 @@ export function MusicMaker({ styleRef, onDone }: { styleRef?: string; onDone: ()
       ) : (
         <form onSubmit={send} className="rise flex flex-col gap-3 rounded-xl border border-accent/30 bg-accent-soft/30 p-3.5">
           <div className="flex items-center gap-2">
-            <Music className="size-4 text-accent" />
+            <Music className="size-4 text-accent-text" />
             <p className="min-w-0 flex-1 text-[13px] font-medium">Nouvelle musique</p>
             <button type="button" onClick={() => setOpen(false)} aria-label="Fermer" className="press grid size-7 place-items-center rounded-md text-ink-3 hover:bg-ink/5 hover:text-ink">
               <X className="size-4" />

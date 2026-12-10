@@ -101,7 +101,7 @@ function Row({ on, onClick, children }: { on: boolean; onClick: () => void; chil
   return (
     <button onClick={onClick} className={cn("flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] hover:bg-ink/[0.04]", on && "font-medium")}>
       {children}
-      <Check className={cn("size-3.5 text-accent", !on && "invisible")} />
+      <Check className={cn("size-3.5 text-accent-text", !on && "invisible")} />
     </button>
   );
 }

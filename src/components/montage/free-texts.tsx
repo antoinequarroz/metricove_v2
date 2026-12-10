@@ -117,7 +117,7 @@ export function TextPanel({ texts, selected, onSelect, onChange, time, total, on
     <div className={cn("flex flex-col gap-3 rounded-xl border border-line bg-surface p-3 text-[13px]", disabled && "pointer-events-none opacity-60")}>
       <div className="flex items-center gap-2">
         <p className="flex flex-1 items-center gap-1.5 text-[12.5px] font-medium">
-          <Type className="size-3.5 text-accent" /> Textes sur la vidéo
+          <Type className="size-3.5 text-accent-text" /> Textes sur la vidéo
         </p>
         <button onClick={add} disabled={texts.length >= MAX_TEXTS || total <= 0} className="press inline-flex h-7 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 text-[12px] font-medium disabled:opacity-40" title="Ajoute un texte à l'endroit où tu es dans la vidéo">
           <Plus className="size-3.5" /> Ajouter un texte

@@ -72,7 +72,7 @@ export function BrollPage() {
 function Source({ Icon, title, text, href, warn }: { Icon: typeof FolderOpen; title: string; text: string; href?: string; warn?: boolean }) {
   const body = (
     <>
-      <Icon className={cn("size-4 shrink-0", warn ? "text-warn" : "text-accent")} />
+      <Icon className={cn("size-4 shrink-0", warn ? "text-warn" : "text-accent-text")} />
       <span className="min-w-0">
         <span className="block text-[13px] font-medium">{title}</span>
         <span className="block text-[12px] text-ink-3">{text}</span>

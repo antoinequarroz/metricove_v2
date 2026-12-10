@@ -127,7 +127,7 @@ export function ProjectsPage() {
           )}
           <p className="text-[12px] text-ink-3">
             Les comptes eux-mêmes (connexion, synchronisation) sont dans{" "}
-            <Link href="/settings#comptes" className="font-medium text-accent">
+            <Link href="/settings#comptes" className="font-medium text-accent-text">
               Réglages → Comptes et connexions
             </Link>
             .
@@ -229,7 +229,7 @@ export function ProjectPage({ id }: { id: string }) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
         <p className="text-[14px] font-medium">Ce projet n&apos;existe plus</p>
-        <Link href="/projets" className="text-[13px] font-medium text-accent">
+        <Link href="/projets" className="text-[13px] font-medium text-accent-text">
           Revenir aux projets
         </Link>
       </div>
@@ -357,7 +357,7 @@ function Overview({ project }: { project: Project }) {
           <p className="rounded-xl border border-dashed border-line-strong px-4 py-6 text-center text-[13px] text-ink-3">Aucun compte. Clique sur « Modifier » pour en ajouter.</p>
         )}
         <p className="mt-2 text-[12px] text-ink-3">
-          Pour connecter un nouveau réseau : <Link href="/settings#comptes" className="font-medium text-accent">Réglages → Comptes et connexions</Link>.
+          Pour connecter un nouveau réseau : <Link href="/settings#comptes" className="font-medium text-accent-text">Réglages → Comptes et connexions</Link>.
         </p>
       </section>
     </div>

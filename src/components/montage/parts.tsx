@@ -30,7 +30,7 @@ export function VideoTabs() {
               on ? "bg-surface text-ink shadow-card" : "text-ink-3 hover:text-ink",
             )}
           >
-            <Icon className={cn("size-3.5", on ? "text-accent" : "")} />
+            <Icon className={cn("size-3.5", on ? "text-accent-text" : "")} />
             {label}
           </Link>
         );
@@ -70,7 +70,7 @@ export function ResourceTabs() {
               on ? "bg-surface text-ink shadow-card" : "text-ink-3 hover:text-ink",
             )}
           >
-            <Icon className={cn("size-4", on ? "text-accent" : "")} />
+            <Icon className={cn("size-4", on ? "text-accent-text" : "")} />
             {label}
           </Link>
         );
@@ -96,7 +96,7 @@ export function StudioTabs() {
               on ? "bg-surface text-ink shadow-card" : "text-ink-3 hover:text-ink",
             )}
           >
-            <Icon className={cn("size-4", on ? "text-accent" : "")} />
+            <Icon className={cn("size-4", on ? "text-accent-text" : "")} />
             {label}
           </Link>
         );
@@ -135,7 +135,7 @@ export function PageHeader({ kicker, title, children }: { kicker: string; title:
 }
 
 const TONE = {
-  accent: "bg-accent-soft text-accent",
+  accent: "bg-accent-soft text-accent-text",
   ok: "bg-ok/12 text-ok",
   warn: "bg-warn/12 text-warn",
   danger: "bg-danger/12 text-danger",

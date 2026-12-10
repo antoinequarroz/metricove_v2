@@ -416,7 +416,7 @@ function DayDetail({
         <Popover.Positioner anchor={anchor} side="bottom" align="start" sideOffset={-28} collisionPadding={12} className="z-[60]">
           <Popover.Popup className="popover-popup flex max-h-[min(560px,calc(100dvh-24px))] w-[min(400px,calc(100vw-24px))] flex-col rounded-xl border border-line-strong bg-surface shadow-[0_20px_50px_-15px_rgba(0,0,0,0.35)] outline-none">
             <div className="flex items-baseline gap-2 border-b border-line px-4 pt-3.5 pb-3">
-              <Popover.Title className={cn("text-[14px] font-semibold first-letter:uppercase", isToday(day) && "text-accent")}>
+              <Popover.Title className={cn("text-[14px] font-semibold first-letter:uppercase", isToday(day) && "text-accent-text")}>
                 {isToday(day) ? "Aujourd'hui" : fmt(day, "EEEE")}
               </Popover.Title>
               <span className="text-[13px] text-ink-3">{fmt(day, "d MMMM")}</span>
@@ -441,7 +441,7 @@ function DayDetail({
                     {m ? <MediaThumb media={m} showMeta={false} className="h-10 w-8 shrink-0 rounded-md" /> : <span className="h-10 w-8 shrink-0 rounded-md border border-dashed border-line-strong" />}
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5 text-[13px]">
-                        {p.format === "story" && <span className="shrink-0 rounded-[4px] bg-accent-soft px-1 text-[9.5px] leading-[14px] font-semibold tracking-wide text-accent uppercase">Story</span>}
+                        {p.format === "story" && <span className="shrink-0 rounded-[4px] bg-accent-soft px-1 text-[9.5px] leading-[14px] font-semibold tracking-wide text-accent-text uppercase">Story</span>}
                         <span className="truncate">{p.caption || (p.format === "story" ? "Story" : "")}</span>
                       </span>
                       <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11.5px] text-ink-3">
@@ -526,7 +526,7 @@ function PostChip({ post }: { post: Post }) {
               <NetworkBadge key={n} network={n} size="xs" className="!size-3 !rounded-[3px] !p-[1.5px]" />
             ))}
           </span>
-          {post.format === "story" && <span className="shrink-0 rounded-[4px] bg-accent-soft px-1 text-[9.5px] leading-[14px] font-semibold tracking-wide text-accent uppercase">Story</span>}
+          {post.format === "story" && <span className="shrink-0 rounded-[4px] bg-accent-soft px-1 text-[9.5px] leading-[14px] font-semibold tracking-wide text-accent-text uppercase">Story</span>}
 {(post.mediaIds?.length ?? 0) > 1 && post.format !== "story" && <span className="tabular inline-flex shrink-0 items-center gap-0.5 rounded-[4px] bg-ink/[0.07] px-1 font-mono text-[9.5px] leading-[14px] font-semibold text-ink-2" title={`Carrousel de ${post.mediaIds!.length} médias`}><Images className="size-2.5" />{post.mediaIds!.length}</span>}
           {post.origin !== "manual" && (
             <span className="ml-auto text-ink-3" title={post.origin === "hermes" ? "Créé par Hermes" : "Vidéo Claude Code"}>
@@ -562,7 +562,7 @@ function WeekView() {
         {days.map((d) => (
           <div key={d.toISOString()} className="flex items-baseline gap-1.5 border-l border-line px-3 py-2.5">
             <span className="text-[11.5px] font-medium tracking-wide text-ink-3 uppercase">{fmt(d, "EEE")}</span>
-            <span className={cn("tabular text-[15px] font-semibold", isToday(d) && "text-accent")}>{fmt(d, "d")}</span>
+            <span className={cn("tabular text-[15px] font-semibold", isToday(d) && "text-accent-text")}>{fmt(d, "d")}</span>
           </div>
         ))}
       </div>
@@ -625,7 +625,7 @@ function WeekView() {
                             <NetworkBadge key={n} network={n} size="xs" className="!size-3 !rounded-[3px] !p-[1.5px]" />
                           ))}
                         </span>
-                        {p.format === "story" && <span className="shrink-0 rounded-[4px] bg-accent-soft px-1 text-[9.5px] leading-[14px] font-semibold tracking-wide text-accent uppercase">Story</span>}
+                        {p.format === "story" && <span className="shrink-0 rounded-[4px] bg-accent-soft px-1 text-[9.5px] leading-[14px] font-semibold tracking-wide text-accent-text uppercase">Story</span>}
 {(p.mediaIds?.length ?? 0) > 1 && p.format !== "story" && <span className="tabular inline-flex shrink-0 items-center gap-0.5 rounded-[4px] bg-ink/[0.07] px-1 font-mono text-[9.5px] leading-[14px] font-semibold text-ink-2" title={`Carrousel de ${p.mediaIds!.length} médias`}><Images className="size-2.5" />{p.mediaIds!.length}</span>}
                       </span>
                       <span className="line-clamp-2 text-[11.5px] leading-snug">{p.caption || (p.format === "story" ? "Story" : "")}</span>
@@ -669,7 +669,7 @@ function ListView() {
         {[...groups.entries()].map(([day, list], gi) => (
           <section key={day} className="rise" style={{ animationDelay: `${Math.min(gi, 8) * 40}ms` }}>
             <h2 className="mb-2 flex items-baseline gap-2 text-[13px]">
-              <span className={cn("font-semibold capitalize", isToday(new Date(day)) && "text-accent")}>{isToday(new Date(day)) ? "Aujourd'hui" : fmt(day, "EEEE")}</span>
+              <span className={cn("font-semibold capitalize", isToday(new Date(day)) && "text-accent-text")}>{isToday(new Date(day)) ? "Aujourd'hui" : fmt(day, "EEEE")}</span>
               <span className="text-ink-3">{fmt(day, "d MMMM")}</span>
             </h2>
             <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
@@ -686,7 +686,7 @@ function ListView() {
                     {m ? <MediaThumb media={m} showMeta={false} className="h-12 w-9 shrink-0 rounded-md" /> : <span className="h-12 w-9 shrink-0 rounded-md border border-dashed border-line-strong" />}
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-2 text-[13.5px]">
-                        {p.format === "story" && <span className="shrink-0 rounded-[4px] bg-accent-soft px-1 text-[9.5px] leading-[14px] font-semibold tracking-wide text-accent uppercase">Story</span>}
+                        {p.format === "story" && <span className="shrink-0 rounded-[4px] bg-accent-soft px-1 text-[9.5px] leading-[14px] font-semibold tracking-wide text-accent-text uppercase">Story</span>}
 {(p.mediaIds?.length ?? 0) > 1 && p.format !== "story" && <span className="tabular inline-flex shrink-0 items-center gap-0.5 rounded-[4px] bg-ink/[0.07] px-1 font-mono text-[9.5px] leading-[14px] font-semibold text-ink-2" title={`Carrousel de ${p.mediaIds!.length} médias`}><Images className="size-2.5" />{p.mediaIds!.length}</span>}
                         <span className="truncate">{p.caption || (p.format === "story" ? "Story" : "")}</span>
                       </span>
