@@ -133,7 +133,7 @@ export function startLook(current: Look, result: StartResult, keep: Pick<Keep, "
 }
 
 function StartReview({ project, job, result, list, onDone }: { project: Project; job: MontageJob; result: StartResult; list: StyleProfile[]; onDone: () => void }) {
-  const { save, createStyle } = useProfiles();
+  const { save, createStyle, removeStyle } = useProfiles();
   const main = list[0];
   const known = main.refs.ideas.map((i) => i.text);
   const ideas = result.ideas.filter((i) => !known.includes(i));
@@ -155,6 +155,12 @@ function StartReview({ project, job, result, list, onDone }: { project: Project;
   const name = job.brand?.files.map((f) => f.name).join(", ") || job.brand?.url || "texte collé";
   const look = useMemo(() => startLook(main.look, result, keep), [main.look, result, keep]);
   const existing = (s: StartStyle) => list.find((x) => x.id !== DEFAULT_STYLE && x.name.toLowerCase() === s.name.toLowerCase());
+  // The product styles this reading does not update: a double, or one from an earlier reading that guessed wrong
+  // (10.12: the charte could not be opened, Claude guessed the apps from the site). Removed on « Tout appliquer »
+  // unless Antoine unticks it, so that a new reading leaves exactly its own styles.
+  const updated = new Set(result.styles.map((s) => existing(s)?.id).filter(Boolean));
+  const stale = result.styles.length ? list.filter((x) => x.id !== DEFAULT_STYLE && !updated.has(x.id)) : [];
+  const [replace, setReplace] = useState(true);
   const room = Math.max(0, MAX_IDEAS - known.length);
   const set = <K extends keyof Keep>(k: K, v: Keep[K]) => setKeep((x) => ({ ...x, [k]: v }));
   const flip = (k: "ideas" | "styles", v: string) => setKeep((x) => ({ ...x, [k]: x[k].includes(v) ? x[k].filter((y) => y !== v) : [...x[k], v] }));
@@ -171,6 +177,11 @@ function StartReview({ project, job, result, list, onDone }: { project: Project;
         ...(keep.video && result.motion ? { motion: result.motion } : {}),
       };
       await save(project.id, change);
+      let removed = 0;
+      if (replace) for (const x of stale) {
+        await removeStyle(project.id, x.id);
+        removed++;
+      }
       let made = 0;
       for (const s of result.styles.filter((x) => keep.styles.includes(x.name))) {
         // A style of the same name is updated: reading the same brand book twice does not double the styles.
@@ -181,7 +192,7 @@ function StartReview({ project, job, result, list, onDone }: { project: Project;
         await save(project.id, { look: productLook(look, s.accent), notes: s.brief, refs: { ideas: [...(before?.refs.ideas ?? []), ...own] }, ...(change.tone ? { tone: change.tone } : {}), ...(change.motion ? { motion: change.motion } : {}) }, id);
         made++;
       }
-      toast.success("Projet prêt", { description: [added.length && `${added.length} idée${added.length > 1 ? "s" : ""}`, made && `${made} style${made > 1 ? "s" : ""} de produit`].filter(Boolean).join(", ") || undefined });
+      toast.success("Projet prêt", { description: [added.length && `${added.length} idée${added.length > 1 ? "s" : ""}`, made && `${made} style${made > 1 ? "s" : ""} de produit`, removed && `${removed} ancien${removed > 1 ? "s" : ""} retiré${removed > 1 ? "s" : ""}`].filter(Boolean).join(", ") || undefined });
       onDone();
     } catch (e) {
       toast.error("Pas tout appliqué", { description: `${(e as Error).message}. Ce qui est déjà enregistré reste : relance « Tout appliquer » pour finir.` });
@@ -291,6 +302,15 @@ function StartReview({ project, job, result, list, onDone }: { project: Project;
               );
             })}
           </div>
+          {stale.length > 0 && (
+            <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-line bg-surface-2/50 px-3 py-2 text-[12.5px] text-ink-2">
+              <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} className="mt-0.5 size-3.5 accent-[var(--accent)]" />
+              <span>
+                Retirer les {stale.length} style{stale.length > 1 ? "s" : ""} de produit que cette lecture ne contient pas
+                <span className="block text-[11.5px] text-ink-3">{stale.map((x) => x.name).join(", ")} (doubles ou anciennes lectures). Le style principal reste.</span>
+              </span>
+            </label>
+          )}
         </div>
       )}
 
