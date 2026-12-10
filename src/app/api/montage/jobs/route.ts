@@ -9,7 +9,7 @@ import { cleanLook, starterProfile } from "@/lib/profiles";
 import { captionsOf, profileOf, styleIdOf, voiceOf } from "@/server/profiles";
 import { DEFAULT_STYLE } from "@/lib/profiles";
 import { atLeast } from "@/lib/worker-version";
-import { cleanMonthPlan, MAX_MONTH_ASK, MAX_SOURCE_TEXT, MAX_SOURCES, MONTH_WORKER, PLAN_DAYS, type PlanFormat, type SourceFile } from "@/lib/strategy";
+import { cleanMonthPlan, MAX_MONTH_ASK, MAX_SOURCE_TEXT, MAX_SOURCES, MONTH_WORKER, PLAN_DAYS, type PlanFormat, type SourceFile, START_WORKER } from "@/lib/strategy";
 import { sourceFile } from "@/server/sources";
 import { listNotes } from "@/server/review-notes";
 import { chargeExtra, videoQuota } from "@/server/billing";
@@ -385,11 +385,11 @@ function videoJob(b: Body) {
   return created(job);
 }
 
-/** Asks the Mac to read a digital strategy or a charte (documents, a website, a pasted text) for a project. */
+/** Asks the Mac to read a digital strategy, a charte, or one document to start the project from (documents, a website, a pasted text). */
 function brandJob(b: Body) {
   const project = listProjects().find((p) => p.id === b.projectId);
   if (!project) return NextResponse.json({ error: "Choisis le projet" }, { status: 400 });
-  const mode = b.mode === "charte" ? "charte" : "strategy";
+  const mode = b.mode === "charte" || b.mode === "start" ? b.mode : "strategy";
   const files: SourceFile[] = [];
   for (const s of (Array.isArray(b.sources) ? b.sources : []) as Record<string, unknown>[]) {
     const id = typeof s?.id === "string" ? s.id : "";
@@ -410,17 +410,19 @@ function brandJob(b: Body) {
     }
   }
   const text = typeof b.text === "string" ? b.text.replace(/\r\n?/g, "\n").trim().slice(0, MAX_SOURCE_TEXT) : "";
-  if (!files.length && !url && !text) return NextResponse.json({ error: mode === "charte" ? "Ajoute la charte : un PDF, des images ou l'adresse du site" : "Ajoute la stratégie : un document ou un texte" }, { status: 400 });
+  if (!files.length && !url && !text) return NextResponse.json({ error: mode === "charte" ? "Ajoute la charte : un PDF, des images ou l'adresse du site" : mode === "start" ? "Ajoute le document : une charte, une stratégie ou l'adresse du site" : "Ajoute la stratégie : un document ou un texte" }, { status: 400 });
   const now = new Date().toISOString();
   const job: MontageJob = {
     id: crypto.randomUUID(),
     kind: "brand",
-    title: `${mode === "charte" ? "Charte" : "Stratégie"} : ${project.name}`.slice(0, 120),
+    title: `${{ charte: "Charte", start: "Démarrage", strategy: "Stratégie" }[mode]} : ${project.name}`.slice(0, 120),
     projectId: project.id,
     // The charte reading keeps the tone in mind (it may propose one); the strategy reading writes from scratch.
-    voice: mode === "charte" ? undefined : (({ tone }) => (tone ? { tone } : undefined))(voiceOf(project.id) ?? {}),
+    voice: mode === "strategy" ? (({ tone }) => (tone ? { tone } : undefined))(voiceOf(project.id) ?? {}) : undefined,
     status: "queued",
     action: "brand",
+    // Only a worker that knows the mode may take it: an older one would read it as a strategy.
+    ...(mode === "start" ? { minWorker: START_WORKER } : {}),
     brief: { format: "4:5" },
     brand: { mode, project: project.name, files, ...(url ? { url } : {}), ...(text ? { text } : {}) },
     rushIds: [],

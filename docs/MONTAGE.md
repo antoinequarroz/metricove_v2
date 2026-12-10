@@ -639,6 +639,24 @@ Deux tâches sans vidéo, demandées depuis la page **Stratégie** et **Réglage
 La stratégie retenue est gardée dans le profil du projet (`strategy`, 12 000 caractères au plus) et part avec `job.voice.strategy`
 pour les posts, descriptions et textes de prompteur, et pour l'écriture des reels vidéo continus (worker 0.15.0).
 
+### `mode: "start"` — démarrer un projet d'un seul document (worker 0.32.0)
+
+Projets → un projet → Aperçu → **Démarrer d'un document** (la carte s'ouvre seule tant que le projet n'a ni look choisi ni stratégie ;
+sinon « Repartir d'un document »). Même envoi que ci-dessus avec `mode: "start"` ; la tâche porte `minWorker: "0.32.0"`
+(un worker plus ancien la lirait comme une stratégie). Une seule lecture par Claude (`START_SCHEMA`, `lib/brand.mjs`) rend :
+
+`{ found: { charte, strategy }, charte: { look, colors[], fonts[] }, strategy, ideas[], tone, video, motion, styles: [{ name, accent, brief }], notes }`
+
+- `found` dit ce que le document contenait vraiment : la page affiche « Charte trouvée / déduite », « Stratégie trouvée / Pas de stratégie ».
+- `video` est un `VideoLook` (police Google, graisse, accroche, animation des sous-titres, fond des cartes), `motion` un style motion.
+- `styles` : un élément par produit ou sous-marque du document (PostMelo : une par app). Doublons de nom et noms vides écartés,
+  11 au plus (le style principal compte), une couleur illisible prend l'accent de la marque (`cleanStartResult`, `src/lib/strategy.ts`).
+
+L'écran de validation coche tout par défaut (sauf la stratégie si le projet en a déjà une). « Tout appliquer » enregistre le style
+principal (charte, `look.video` avec `highlight` = accent, ton, stratégie, idées, motion), puis pour chaque produit crée le style
+(ou met à jour celui du même nom) copié du principal avec son accent, son `brief` dans les notes et ses propres idées
+(celles qui commencent par son nom). Tests : `scripts/start-document.mjs` (serveur), `worker/montage/test/brand-start.test.mjs`.
+
 ### `kind: "plan"` — proposer du contenu
 
 `POST /api/montage/jobs` `{ kind: "plan", projectId, from: "AAAA-MM-JJ", days: 7 | 14 | 30, count: 1..15, formats[], focus? }`.
