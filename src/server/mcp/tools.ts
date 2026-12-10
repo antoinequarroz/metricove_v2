@@ -1,4 +1,5 @@
 import "server-only";
+import { designLabel } from "@/lib/design";
 import type { Account, Media, Post, PostStatus, Project } from "@/lib/types";
 import { getPost, listAccounts, listMedia, listPosts, listProjects } from "../db";
 import { getStats } from "../stats";
@@ -89,6 +90,7 @@ function showPost(p: Post, c: Ctx, full = false) {
     media: mediaIds.map((id) => mediaSummary(c.media.get(id), id)),
     origin: p.origin,
     ...(p.preparedBy ? { preparedBy: p.preparedBy } : {}),
+    ...(p.design ? { design: designLabel(p.design) } : {}),
     ...(p.youtube ? { youtube: p.youtube } : {}),
     ...(p.error ? { error: p.error } : {}),
     ...(failed.length ? { failedOn: failed.map(([id, r]) => ({ account: accountLabel(c.accounts.get(id), id), error: r.error })) } : {}),

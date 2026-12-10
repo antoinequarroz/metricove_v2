@@ -7,7 +7,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { isVideoJob, MAX_DIRECTION, REEL_CAPTION_LOOKS, REEL_VIDEO, reelSettle, type MontageJob, type MontageVersion, type ReelCaptions, type ReelSource } from "@/lib/montage";
-import { lookOf, PRESETS, sameLook, type Look } from "@/lib/profiles";
+import { DEFAULT_STYLE, lookOf, PRESETS, sameLook, type Look } from "@/lib/profiles";
+import { pickOf, splitPick, styleOfPick, styleOptions } from "@/lib/style-pick";
 import { useStore } from "@/lib/store";
 import { useProfiles } from "@/lib/use-profiles";
 import { cn } from "@/lib/utils";
@@ -185,16 +186,18 @@ export function ReelStudio() {
   draftNow.current = draft;
 
   // ---- Style profile of the project (same rules as the other Studio pages) ----
-  const { profiles, save: saveProfile } = useProfiles();
-  const styled = profileId && profiles?.[profileId] ? profileId : undefined;
-  const profile = styled ? profiles![styled] : undefined;
+  // `profileId` is a pick: the project ("<projectId>") or one of its other styles ("<projectId>:<styleId>").
+  const { profiles, styles, save: saveProfile } = useProfiles();
+  const profile = styleOfPick(profileId, profiles, styles);
+  const styled = profile ? splitPick(profileId).projectId : undefined;
+  const styleId = profile?.id ?? DEFAULT_STYLE;
   const styledProject = projects.find((p) => p.id === styled);
   // Réglages with the voice, music and Claude chosen for the project's style on top.
   const audio = audioFor(settingsAudio, profile?.media);
   const ideas = profile?.refs.ideas ?? [];
   const lookChanged = !!profile && !sameLook(look, profile.look);
   const applyProfile = (id: string) => {
-    const p = profiles?.[id];
+    const p = styleOfPick(id, profiles, styles);
     if (p) {
       setLook({ ...lookOf(p.look), logo: p.look.logo || undefined });
       setProfileId(id);
@@ -207,9 +210,9 @@ export function ReelStudio() {
   useEffect(() => {
     if (!restored || !profiles || logoBack.current) return;
     logoBack.current = true;
-    const p = styled ? profiles[styled] : undefined;
+    const p = styleOfPick(profileId, profiles, styles);
     if (p?.look.logo && logoOn.current) setLook((l) => ({ ...l, logo: p.look.logo }));
-  }, [restored, profiles, styled]);
+  }, [restored, profiles, styles, profileId]);
   // The active project gives its style once, when it becomes the active one; a profile picked by hand stays.
   useEffect(() => {
     if (!restored || !profiles || activeProject === "all" || !profiles[activeProject] || autoProject === activeProject) return;
@@ -223,8 +226,8 @@ export function ReelStudio() {
     if (!styled || savingLook) return;
     setSavingLook(true);
     try {
-      await saveProfile(styled, { look: { ...lookOf(look), logo: look.logo ?? "" } });
-      toast.success(`Style de ${styledProject?.name ?? "ce projet"} enregistré`, { description: "Les prochaines vidéos du projet partiront de ce style." });
+      await saveProfile(styled, { look: { ...lookOf(look), logo: look.logo ?? "" } }, styleId);
+      toast.success(`Style « ${profile?.name ?? styledProject?.name ?? "du projet"} » enregistré`, { description: "Les prochaines vidéos faites avec ce style en partiront." });
     } catch (e) {
       toast.error("Style non enregistré", { description: nb((e as Error).message) });
     } finally {
@@ -395,6 +398,8 @@ export function ReelStudio() {
           logo: !!look.logo,
           look: { ...lookOf(look), logo: undefined },
           projectId: styled ?? (activeProject !== "all" ? activeProject : undefined),
+          // The style chosen (its voice, notes, illustrations and the statistics by design follow it).
+          ...(styled && styleId !== DEFAULT_STYLE ? { styleId } : {}),
         }),
       }, { timeoutMs: 20_000 });
       follow(created.id, created);
@@ -690,12 +695,12 @@ export function ReelStudio() {
                   <StyleRow
                     look={look}
                     onLook={(p) => setLook((l) => ({ ...l, ...p }))}
-                    profiles={projects.map((p) => ({ id: p.id, name: p.name }))}
-                    profileId={styled}
+                    profiles={styleOptions(projects, styles)}
+                    profileId={styled ? pickOf(styled, styleId) : undefined}
                     loading={!profiles}
                     onProfile={applyProfile}
                     changed={lookChanged}
-                    onReset={() => styled && applyProfile(styled)}
+                    onReset={() => styled && applyProfile(pickOf(styled, styleId))}
                     onKeep={keepLook}
                     saving={savingLook}
                     suggestedHandle={suggestedHandle}

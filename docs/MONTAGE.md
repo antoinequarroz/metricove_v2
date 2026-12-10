@@ -900,6 +900,21 @@ Une transition dure un temps de la grille ; celle de la première scène est ign
 - Ordre : le site d'abord, puis le Mac (voir « Déploiement et retour arrière » de la section 0.15.0) ; entre les deux, les vidéos attendent le Mac 0.22.0. Le Mac d'abord ne casse rien non plus : les jobs d'un site d'avant portent un `minWorker` plus bas (0.15.0 ou 0.20.0), le Mac 0.22.0 y écrit donc des vidéos engine 1 (`engineFor`). Le 400 « Moteur vidéo inconnu » (le job échoue avec « mets le site à jour ») n'arrive qu'après un retour arrière du site, sur un job créé par le nouveau site.
 - Vérifier : `cd worker/montage && node --test test/reel-vocab.test.mjs` (chaque constante de `TS_MIRROR`, dont celles d'engine 2, a la même valeur dans `src/lib/montage.ts`), puis `npx tsc --noEmit -p .` à la racine.
 
+## Design de chaque post (revue du workflow, 10.12.2026)
+
+`Media.design` et `Post.design` = `{ style, styleId?, projectId?, engine?, hook? }` (`src/lib/types.ts`, colonnes JSON
+`media.design` et `posts.design`). Qui le pose :
+- une tâche qui fait un média (`final`, approbation d'un reel, « Refaire en reel ») : `jobDesign` (`src/server/design.ts`),
+  le style de la tâche (`styleId`) et son moteur (`facecam`, `signature`, `plateau`, `anime`) ;
+- les visuels du Studio et ceux d'un « Refaire en carrousel / photo » : le style choisi, moteur `carrousel` ou `photo` ;
+- un agent ou un script : `post.design` à l'envoi d'un média (`/api/media`), ou `design` dans `POST /api/posts`.
+
+Un post enregistré sans `design` garde le sien (même média) ou prend celui de son premier média ; `design: null`
+l'enlève. Le rapport de la semaine (`buildWeeklyReport`) compare les designs sur 4 semaines (`designs`, `design` = le
+meilleur avec 3 posts au moins, aux interactions, comme le format). Le Studio (Reel animé, Carrousel et photo) choisit
+le style par une seule liste : « Projet » ou « Projet · Style » (`src/lib/style-pick.ts`) ; « Refaire en… » de « À valider »
+prend `styleId` (par défaut le style du post). Tests : `scripts/design.mjs`.
+
 ## Worker cloud (METRI-66)
 
 `POST /api/montage/worker/cloud { version, speed? }` avec l'en-tête `X-Metricove-Worker: cloud` : même réponse que `worker/claim`, mais seulement pour ce que le cloud peut faire : les reels vidéo sans musique du dossier du Mac. Pour un worker cloud ≥ 0.31.0 (METRI-71), il y a aussi les carrousels (`post`) et les face cam dont tous les rushes ont été envoyés à Metricove, sans B-roll ni musique des dossiers du Mac. Le cloud emprunte ces rushes le temps de la tâche, sans les déclarer ni les libérer (voir `docs/ESSAI-CLOUD.md`). Le Mac les lui laisse tant qu'il est là, 10 min au plus, et les reprend après deux essais sans fin, ou dès que le cloud signale un échec (une seule reprise : un échec sur le Mac reste définitif). `rushes/scan` répond 403 à cet en-tête. `GET /api/montage` donne `worker.cloud`. Règles : `claimJob` et `cloudable` (src/server/montage.ts), essai : `worker/montage/test/cloud-queue.mjs`, image : `worker/montage/docker/README.md`.

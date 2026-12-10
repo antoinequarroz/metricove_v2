@@ -7,7 +7,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { isImageFile } from "@/lib/image";
 import { MAX_DIRECTION, MAX_SCENES, type MontageJob } from "@/lib/montage";
-import { lookOf, sameLook } from "@/lib/profiles";
+import { DEFAULT_STYLE, lookOf, sameLook } from "@/lib/profiles";
+import { pickDesign, pickOf, splitPick, styleOfPick, styleOptions } from "@/lib/style-pick";
 import { useStore } from "@/lib/store";
 import { useProfiles } from "@/lib/use-profiles";
 import { cn } from "@/lib/utils";
@@ -117,14 +118,17 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
     setCurrent(to);
   };
   // ---- Style profile of the project ----
-  const { profiles, save: saveProfile } = useProfiles();
-  const styled = deck.profileId && profiles?.[deck.profileId] ? deck.profileId : undefined;
-  const profile = styled ? profiles![styled] : undefined;
+  // `deck.profileId` is a pick: the project ("<projectId>") or one of its other styles ("<projectId>:<styleId>").
+  const { profiles, styles, save: saveProfile } = useProfiles();
+  const profile = styleOfPick(deck.profileId, profiles, styles);
+  const styled = profile ? splitPick(deck.profileId).projectId : undefined;
+  const styleId = profile?.id ?? DEFAULT_STYLE;
+  const pick = styled ? pickOf(styled, styleId) : undefined;
   const styledProject = projects.find((p) => p.id === styled);
   const projectIdeas = profile?.refs.ideas ?? [];
   const lookChanged = !!profile && !sameLook(lookOf(deck), profile.look);
   const applyProfile = (id: string) => {
-    const p = profiles?.[id];
+    const p = styleOfPick(id, profiles, styles);
     setDeck((d) => (p ? { ...d, ...lookOf(p.look), logo: p.look.logo, profileId: id } : { ...d, profileId: undefined }));
   };
   // The active project gives its style once, when it becomes the active one. After that, a profile chosen
@@ -140,8 +144,8 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
     if (!styled || savingLook) return;
     setSavingLook(true);
     try {
-      await saveProfile(styled, { look: { ...lookOf(deck), logo: deck.logo ?? "" } });
-      toast.success(`Style de ${styledProject?.name ?? "ce projet"} enregistré`, { description: "Les prochains visuels du projet partiront de ce style." });
+      await saveProfile(styled, { look: { ...lookOf(deck), logo: deck.logo ?? "" } }, styleId);
+      toast.success(`Style « ${profile?.name ?? styledProject?.name ?? "du projet"} » enregistré`, { description: "Les prochains visuels faits avec ce style en partiront." });
     } catch (e) {
       toast.error("Style non enregistré", { description: (e as Error).message });
     } finally {
@@ -151,7 +155,7 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
 
   const reset = () => {
     const base = blank();
-    setDeck({ ...(profile && styled ? { ...base, ...lookOf(profile.look), logo: profile.look.logo, profileId: styled } : base), autoProject: deck.autoProject });
+    setDeck({ ...(profile && pick ? { ...base, ...lookOf(profile.look), logo: profile.look.logo, profileId: pick } : base), autoProject: deck.autoProject });
     setCurrent(0);
   };
 
@@ -267,7 +271,14 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
     try {
       const { job } = await montageApi<{ job: MontageJob }>("/api/montage/jobs", {
         method: "POST",
-        body: JSON.stringify({ kind: "post", idea, slides: Math.min(count, max), reel: motion, projectId: styled ?? (activeProject !== "all" ? activeProject : undefined) }),
+        body: JSON.stringify({
+          kind: "post",
+          idea,
+          slides: Math.min(count, max),
+          reel: motion,
+          projectId: styled ?? (activeProject !== "all" ? activeProject : undefined),
+          ...(styled && styleId !== DEFAULT_STYLE ? { styleId } : {}),
+        }),
       });
       askedDeck.current = deckRef.current;
       setJobId(job.id);
@@ -385,6 +396,7 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
           direction: direction.trim() || undefined,
           pace: pace === "auto" ? undefined : pace,
           projectId: styled ?? (activeProject !== "all" ? activeProject : undefined),
+          ...(styled && styleId !== DEFAULT_STYLE ? { styleId } : {}),
         }),
       });
       setReelMedia(null);
@@ -495,7 +507,8 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
         const blob = await renderSlide(deck, i, fonts);
         const title = total > 1 ? `${name} (${i + 1}/${total})` : name;
         const file = new File([blob], `${name.replace(/[^\p{L}\p{N}]+/gu, "-").toLowerCase() || "visuel"}-${i + 1}.jpg`, { type: "image/jpeg" });
-        ids.push((await uploadMedia(file, undefined, title)).id);
+        // The style it was drawn in goes with each visual, for the statistics by design.
+        ids.push((await uploadMedia(file, undefined, title, pickDesign(pick, profile, total > 1 ? "carrousel" : "photo"))).id);
         setMaking({ done: i + 1, total });
       }
       lastRender.current = { key, ids };
@@ -880,13 +893,13 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
                     <div className="flex flex-wrap items-center gap-2">
                       <select
                         aria-label="Profil de style"
-                        value={styled ?? ""}
+                        value={pick ?? ""}
                         onChange={(e) => applyProfile(e.target.value)}
                         disabled={!profiles}
                         className="h-9 min-w-0 flex-1 rounded-lg border border-line-strong bg-surface px-2 text-[13px] outline-none focus:border-accent/60"
                       >
                         <option value="">Aucun (style libre)</option>
-                        {projects.map((p) => (
+                        {styleOptions(projects, styles).map((p) => (
                           <option key={p.id} value={p.id}>
                             {p.name}
                           </option>
@@ -894,7 +907,7 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
                       </select>
                       {lookChanged && (
                         <>
-                          <Button size="sm" className="h-9" onClick={() => applyProfile(styled!)} title="Revenir au style enregistré du projet">
+                          <Button size="sm" className="h-9" onClick={() => applyProfile(pick!)} title="Revenir au style enregistré du projet">
                             <RotateCcw className="size-3.5" />
                             Rétablir
                           </Button>

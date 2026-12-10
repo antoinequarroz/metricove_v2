@@ -9,6 +9,7 @@ import { budgetBlock } from "@/server/costs";
 import { addRefImage, createStyle, saveProfile } from "@/server/profiles";
 import { cleanVideoLook, MAX_REF_IMAGES } from "@/lib/profiles";
 import { markSent, notesAsMarks } from "@/server/review-notes";
+import { jobDesign } from "@/server/design";
 import { ingestVideo } from "@/server/media";
 import { applyCaptionRevision, failCaptionRevision, failRemake, remakeWritten } from "@/server/post-review";
 import { inJobSpace, cleanEdl, cleanMarks, cleanReel, deleteJob, dropPreviews, EMPTY_EDL, getJob, addVersion, handToMac, pageJob, previewPath, queue, release, reportRun, restoreReel, saveJob, staleWrite, touchJob, touchWorker, workerKind, workerStatus } from "@/server/montage";
@@ -255,7 +256,7 @@ function patchJob(req: Request, b: Body, job: MontageJob) {
       // A reel is rendered in full quality each time: the version on screen is the final video, it goes to the library now.
       const file = previewPath(job.id, b.approve);
       if (!fs.existsSync(file)) return NextResponse.json({ error: "Cette version n'a pas encore de vidéo" }, { status: 409 });
-      const { media } = ingestVideo(file, "reel.mp4", { title: job.title, source: "claude-code" });
+      const { media } = ingestVideo(file, "reel.mp4", { title: job.title, source: "claude-code", design: jobDesign(job, b.approve) });
       job.approved = b.approve;
       job.mediaId = media.id;
       dropPreviews(job.id);

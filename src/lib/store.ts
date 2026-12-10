@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { Account, AppState, Media, Network, Post, PostFormat, Project } from "./types";
+import type { Account, AppState, Media, Network, Post, PostDesign, PostFormat, Project } from "./types";
 import { isImageFile, prepareImage } from "./image";
 import { uploadInChunks } from "./upload";
 import { needsAction } from "./publish-result";
@@ -69,7 +69,8 @@ type State = {
   updateProject: (id: string, p: Partial<Omit<Project, "id">>) => Promise<Project>;
   deleteProject: (id: string) => Promise<void>;
   /** Sends a video or a photo to the library. `title` overrides the file name. */
-  uploadMedia: (file: File, onProgress?: (pct: number) => void, title?: string) => Promise<Media>;
+  /** `design`: the style it was made with (Studio visuals), kept for the statistics by design. */
+  uploadMedia: (file: File, onProgress?: (pct: number) => void, title?: string, design?: PostDesign) => Promise<Media>;
   deleteMedia: (id: string) => Promise<void>;
 };
 
@@ -162,12 +163,12 @@ export const useStore = create<State>()(
         set((s) => ({ posts: s.posts.map((p) => (p.id === id ? { ...p, status: "publishing" } : p)) }));
         setTimeout(() => get().load(), 2500);
       },
-      uploadMedia: async (original, onProgress, title) => {
+      uploadMedia: async (original, onProgress, title, design) => {
         // Photos become upright JPEGs first: Instagram takes nothing else.
         const file = isImageFile(original) ? await prepareImage(original) : original;
         // In chunks: the server cuts request bodies over 10 MB.
         const upload = await uploadInChunks(file, file.name, onProgress);
-        const { media } = await api<{ media: Media }>("/api/media", { method: "POST", body: JSON.stringify({ upload, source: "upload", title }) });
+        const { media } = await api<{ media: Media }>("/api/media", { method: "POST", body: JSON.stringify({ upload, source: "upload", title, ...(design ? { post: { design } } : {}) }) });
         set((s) => ({ media: [media, ...s.media] }));
         return media;
       },

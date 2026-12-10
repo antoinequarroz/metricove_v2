@@ -139,6 +139,9 @@ export function db() {
   if (!mediaCols.includes("kind")) conn.exec("alter table media add column kind text not null default 'video'");
   if (!mediaCols.includes("width")) conn.exec("alter table media add column width integer");
   if (!mediaCols.includes("height")) conn.exec("alter table media add column height integer");
+  // The design a media and a post were made with (JSON PostDesign), for the statistics by design.
+  if (!mediaCols.includes("design")) conn.exec("alter table media add column design text");
+  if (!cols.includes("design")) conn.exec("alter table posts add column design text");
   if (!cols.includes("format")) conn.exec("alter table posts add column format text");
   // Carousels: every media of the post, in order, as JSON.
   if (!cols.includes("media_ids")) conn.exec("alter table posts add column media_ids text");
@@ -413,6 +416,16 @@ type MediaRow = {
   kind?: Media["kind"] | null;
   width?: number | null;
   height?: number | null;
+  design?: string | null;
+};
+
+const parseDesign = (raw?: string | null) => {
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw) as Media["design"];
+  } catch {
+    return undefined;
+  }
 };
 
 const toMedia = (r: MediaRow): Media => ({
@@ -430,6 +443,7 @@ const toMedia = (r: MediaRow): Media => ({
   url: r.file ? `/api/media/${r.id}/file` : undefined,
   // The file name changes with each new cover, so browsers never show an old one.
   cover: r.cover ? `/api/media/${r.id}/cover?v=${encodeURIComponent(r.cover)}` : undefined,
+  design: parseDesign(r.design),
 });
 
 export function setMediaCover(id: string, cover: string | null) {
@@ -456,10 +470,19 @@ export function getMediaRow(id: string) {
 export function insertMedia(m: Media & { file?: string }) {
   db()
     .prepare(
-      `insert or ignore into media (id, title, duration, aspect, source, created_at, hues, file, kind, width, height, space_id)
-       values (@id, @title, @duration, @aspect, @source, @createdAt, @hues, @file, @kind, @width, @height, @spaceId)`,
+      `insert or ignore into media (id, title, duration, aspect, source, created_at, hues, file, kind, width, height, design, space_id)
+       values (@id, @title, @duration, @aspect, @source, @createdAt, @hues, @file, @kind, @width, @height, @design, @spaceId)`,
     )
-    .run({ ...m, hues: JSON.stringify(m.hues), file: m.file ?? null, kind: m.kind ?? "video", width: m.width ?? null, height: m.height ?? null, spaceId: currentSpace() ?? MAIN_SPACE });
+    .run({
+      ...m,
+      hues: JSON.stringify(m.hues),
+      file: m.file ?? null,
+      kind: m.kind ?? "video",
+      width: m.width ?? null,
+      height: m.height ?? null,
+      design: m.design ? JSON.stringify(m.design) : null,
+      spaceId: currentSpace() ?? MAIN_SPACE,
+    });
 }
 
 /* ---------- Posts ---------- */
@@ -483,6 +506,7 @@ type PostRow = {
   attempts?: number | null;
   retry_at?: string | null;
   alerted_at?: string | null;
+  design?: string | null;
 };
 
 const toPost = (r: PostRow): Post => ({
@@ -504,6 +528,7 @@ const toPost = (r: PostRow): Post => ({
   attempts: r.attempts ?? undefined,
   retryAt: r.retry_at ?? undefined,
   alertedAt: r.alerted_at ?? undefined,
+  design: parseDesign(r.design) as Post["design"],
 });
 
 export function listPosts(): Post[] {
@@ -534,13 +559,13 @@ export function savePost(p: Post) {
 function writePost(p: Post, spaceId: string) {
   db()
     .prepare(
-      `insert into posts (id, account_ids, caption, media_id, media_ids, scheduled_at, status, origin, results, error, youtube, format, prepared_by, created_at, review, attempts, retry_at, alerted_at, updated_at, space_id)
-       values (@id, @accountIds, @caption, @mediaId, @mediaIds, @scheduledAt, @status, @origin, @results, @error, @youtube, @format, @preparedBy, @createdAt, @review, @attempts, @retryAt, @alertedAt, @now, @spaceId)
+      `insert into posts (id, account_ids, caption, media_id, media_ids, scheduled_at, status, origin, results, error, youtube, format, prepared_by, created_at, review, attempts, retry_at, alerted_at, design, updated_at, space_id)
+       values (@id, @accountIds, @caption, @mediaId, @mediaIds, @scheduledAt, @status, @origin, @results, @error, @youtube, @format, @preparedBy, @createdAt, @review, @attempts, @retryAt, @alertedAt, @design, @now, @spaceId)
        on conflict(id) do update set account_ids=excluded.account_ids, caption=excluded.caption, media_id=excluded.media_id, media_ids=excluded.media_ids,
          scheduled_at=excluded.scheduled_at, status=excluded.status, origin=excluded.origin, results=excluded.results,
          error=excluded.error, youtube=excluded.youtube, format=excluded.format, prepared_by=excluded.prepared_by,
          created_at=coalesce(posts.created_at, excluded.created_at), review=excluded.review, attempts=excluded.attempts,
-         retry_at=excluded.retry_at, alerted_at=excluded.alerted_at, updated_at=excluded.updated_at`,
+         retry_at=excluded.retry_at, alerted_at=excluded.alerted_at, design=excluded.design, updated_at=excluded.updated_at`,
     )
     .run({
       ...p,
@@ -558,6 +583,7 @@ function writePost(p: Post, spaceId: string) {
       attempts: p.attempts ?? null,
       retryAt: p.retryAt ?? null,
       alertedAt: p.alertedAt ?? null,
+      design: p.design ? JSON.stringify(p.design) : null,
       now: new Date().toISOString(),
       spaceId,
     });

@@ -33,6 +33,7 @@ export function WeeklyReportView({ report: r, weeksBack }: { report: WeeklyRepor
   const followers = r.totals.followers;
   const learnt = [
     r.format && { label: "Meilleur format", value: r.format.label, note: `${r.format.posts} posts, ${compact(Math.round(r.format.avg))} interactions en moyenne` },
+    r.design && { label: "Meilleur design", value: r.design.label, note: `${r.design.posts} posts, ${compact(Math.round(r.design.avg))} interactions en moyenne` },
     r.slot && { label: "Meilleur moment", value: r.slot.label, note: `${r.slot.posts} posts, ${compact(Math.round(r.slot.avg))} interactions en moyenne` },
     r.subjects.length && { label: "Sujets qui marchent", value: r.subjects.join(", "), note: "mots qui reviennent dans tes posts au-dessus de la moyenne" },
   ].filter(Boolean) as { label: string; value: string; note: string }[];
@@ -173,6 +174,34 @@ export function WeeklyReportView({ report: r, weeksBack }: { report: WeeklyRepor
               <p className="rounded-xl border border-dashed border-line-strong px-4 py-6 text-center text-[13px] text-ink-3">Aucun post publié cette semaine.</p>
             )}
           </section>
+          {r.designs.length > 0 && (
+            <section className="rise" style={{ animationDelay: "280ms" }}>
+              <h2 className="mb-2 text-[13px] font-semibold">Par design, sur 4 semaines</h2>
+              <div className="overflow-x-auto rounded-xl border border-line bg-surface shadow-card">
+                <table className="w-full text-[13px]">
+                  <thead>
+                    <tr className="border-b border-line text-left text-[12px] text-ink-3">
+                      <th className="px-4 py-2 font-medium">Design</th>
+                      <th className="px-4 py-2 text-right font-medium">Posts</th>
+                      <th className="px-4 py-2 text-right font-medium">Vues par post</th>
+                      <th className="px-4 py-2 text-right font-medium">Interactions par post</th>
+                    </tr>
+                  </thead>
+                  <tbody className="tabular divide-y divide-line">
+                    {r.designs.map((d) => (
+                      <tr key={d.label}>
+                        <td className="max-w-[320px] truncate px-4 py-2.5 font-medium">{d.label}</td>
+                        <td className="px-4 py-2.5 text-right">{d.posts}</td>
+                        <td className="px-4 py-2.5 text-right">{d.views === undefined ? "–" : compact(d.views)}</td>
+                        <td className="px-4 py-2.5 text-right">{String(d.interactions).replace(".", ",")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-1.5 text-[12px] text-ink-3">Un post compte une fois par réseau. Il faut une quinzaine de posts par design pour que la différence veuille dire quelque chose.</p>
+            </section>
+          )}
           <p className="text-[12px] text-ink-3">
             Les vues et interactions sont celles que les réseaux donnent aujourd&apos;hui pour les posts publiés cette semaine. Le rapport arrive aussi par mail chaque lundi à 8 h (Réglages → Alertes).
           </p>

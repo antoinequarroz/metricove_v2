@@ -1,7 +1,7 @@
 "use client";
 
 import { Menu } from "@base-ui-components/react/menu";
-import { AlertTriangle, BookmarkPlus, Check, ChevronDown, Clapperboard, Clock, History, Lightbulb, ListChecks, Loader2, MessageSquare, Pencil, Sparkles, Trash2, TrendingUp } from "lucide-react";
+import { AlertTriangle, BookmarkPlus, Check, ChevronDown, Clapperboard, Clock, History, Lightbulb, ListChecks, Loader2, MessageSquare, Palette, Pencil, Sparkles, Trash2, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -9,7 +9,8 @@ import { checkColor, postChecks, type Check as PostCheck, type CheckColor } from
 import { fmtChf, fmtSeconds } from "@/lib/costs";
 import type { MontageJob } from "@/lib/montage";
 import { NETWORKS } from "@/lib/networks";
-import { lookOf } from "@/lib/profiles";
+import { designLabel } from "@/lib/design";
+import { DEFAULT_STYLE, lookOf } from "@/lib/profiles";
 import { PLAN_FORMATS } from "@/lib/strategy";
 import { useProjectAccounts, useStore } from "@/lib/store";
 import type { Account, Media, Post, PostVersion, Project, RemakeKind } from "@/lib/types";
@@ -119,7 +120,7 @@ function useRemakeRenderer(queue: Post[]) {
   const uploadMedia = useStore((s) => s.uploadMedia);
   const deleteMedia = useStore((s) => s.deleteMedia);
   const load = useStore((s) => s.load);
-  const { profiles } = useProfiles();
+  const { profiles, styles } = useProfiles();
   const busy = useRef(false);
   const tried = useRef(new Set<string>());
   const next = queue.find((p) => p.review?.remake?.state === "render" && !tried.current.has(p.review.remake.jobId));
@@ -137,7 +138,8 @@ function useRemakeRenderer(queue: Post[]) {
         const result = job?.post?.result;
         if (!result?.slides.length) throw new Error("Claude n'a pas écrit de visuels");
         const project = projectOf(post, projects);
-        const profile = project ? profiles?.[project.id] : undefined;
+        // The style the remake was asked with (else the project's main style).
+        const profile = project ? (styles?.[project.id]?.find((x) => x.id === (job?.styleId ?? DEFAULT_STYLE)) ?? profiles?.[project.id]) : undefined;
         const deck: Deck = {
           ...emptyDeck(),
           ...(profile ? { ...lookOf(profile.look), logo: profile.look.logo } : {}),
@@ -168,7 +170,7 @@ function useRemakeRenderer(queue: Post[]) {
         await load().catch(() => {});
       }
     })();
-  }, [next, profiles, projects, uploadMedia, deleteMedia, load]);
+  }, [next, profiles, styles, projects, uploadMedia, deleteMedia, load]);
 }
 
 export function ReviewQueue() {
@@ -427,6 +429,14 @@ function ReviewDetail({
   const notes = post.review?.notes ?? [];
   const versions = post.review?.versions ?? [];
   const [acting, setActing] = useState(false);
+  // « Refaire en… » in a style of the project: the one the post was made with, unless another is picked.
+  const projects = useStore((s) => s.projects);
+  const { styles } = useProfiles();
+  const project = projectOf(post, projects);
+  const projectStyles = project ? (styles?.[project.id] ?? []) : [];
+  const [remakeStyle, setRemakeStyle] = useState<string | undefined>();
+  const chosenStyle = remakeStyle ?? (post.design?.projectId === project?.id ? post.design?.styleId : undefined) ?? DEFAULT_STYLE;
+  const designText = designLabel(post.design);
 
   /** A decision that changes the post and stays on it (remake, restore, rule). */
   const act = async (body: Record<string, unknown>, ok: { title: string; description?: string }, fail: string) => {
@@ -443,7 +453,7 @@ function ReviewDetail({
   };
   const remakeAs = (kind: RemakeKind) =>
     act(
-      { action: "remake", kind },
+      { action: "remake", kind, ...(projectStyles.length > 1 ? { styleId: chosenStyle } : {}) },
       { title: `Claude refait le post en ${REMAKE_NAME[kind]}`, description: kind === "reel" ? "La vidéo arrive ici quand ton Mac l'a faite, en général en 5 à 15 minutes." : "Les visuels arrivent ici dans une ou deux minutes." },
       "Pas envoyé à Claude",
     );
@@ -479,6 +489,12 @@ function ReviewDetail({
               {post.preparedBy ?? (post.origin === "hermes" ? "Hermes" : "Claude")}
             </span>
             {post.createdAt && <span>préparé le {fmt(post.createdAt, "d MMM 'à' HH:mm")}</span>}
+            {designText && (
+              <span className="inline-flex items-center gap-1" title="Le design de ce post : il sert à comparer les designs dans le rapport de la semaine">
+                <Palette className="size-3.5" />
+                {designText}
+              </span>
+            )}
             {videoCost && (
               <span title={costs?.rates.claudeSubscription && videoCost.claudeApi > 0 ? `Claude inclus dans l'abonnement (${fmtChf(videoCost.claudeApi)} au prix API)` : undefined}>
                 vidéo : {fmtChf(videoCost.chf)} · {fmtSeconds(videoCost.seconds)}
@@ -681,6 +697,23 @@ function ReviewDetail({
                 <Menu.Positioner side="top" align="start" sideOffset={6} className="z-50">
                   <Menu.Popup className="pop min-w-56 rounded-xl border border-line-strong bg-surface p-1 shadow-card outline-none">
                     <p className="px-2.5 pt-1.5 pb-1 text-[11.5px] text-ink-3">Claude refait le post, il revient ici</p>
+                    {projectStyles.length > 1 && (
+                      <>
+                        <p className="px-2.5 pt-1 pb-0.5 text-[11.5px] font-medium text-ink-2">Dans le style</p>
+                        {projectStyles.map((st) => (
+                          <Menu.Item
+                            key={st.id}
+                            closeOnClick={false}
+                            onClick={() => setRemakeStyle(st.id)}
+                            className="flex h-8 items-center gap-2 rounded-lg px-2.5 text-[13px] outline-none data-[highlighted]:bg-ink/5"
+                          >
+                            <Check className={cn("size-3.5 text-accent", st.id !== chosenStyle && "invisible")} strokeWidth={2.4} />
+                            {st.name}
+                          </Menu.Item>
+                        ))}
+                        <div className="my-1 h-px bg-line" />
+                      </>
+                    )}
                     {REMAKES.map((r) => (
                       <Menu.Item
                         key={r.kind}
