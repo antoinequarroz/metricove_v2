@@ -66,6 +66,9 @@ const seen = (iso?: string, now = Date.now()) => {
   return d.toDateString() === t.toDateString() ? ` (vu à ${two(d.getHours())}:${two(d.getMinutes())})` : ` (vu le ${two(d.getDate())}.${two(d.getMonth() + 1)})`;
 };
 
+/** What the cloud said when it gave a request back to the Mac (handToMac writes it in `step`). */
+export const cloudFailure = (step?: string) => step?.match(/^Le rendu cloud a échoué, le Mac va le reprendre \(([\s\S]*)\)$/)?.[1]?.trim() || undefined;
+
 /**
  * Why a request still waits, and for which machine. The cloud takes what it can make (`cloudOk`); the rest needs the
  * Mac and its folders. `stuck`: nothing will take it until a machine comes back.
@@ -84,6 +87,9 @@ export function waitText(job: Job, worker: Machine | undefined, now = Date.now()
   }
   if (!worker) return { text: "En file d'attente", stuck: false };
   const last = seen(worker.lastSeen, now);
+  // The cloud tried and failed, and the request was left to a Mac that is not there: its error is what matters.
+  const failed = cloudFailure(job.step);
+  if (failed) return { text: `Le rendu cloud a échoué : ${failed.replace(/[.\s]+$/, "")}. Seul ton Mac peut la reprendre, et il est éteint ou en veille${last}. Annule-la, puis relance-la`, stuck: true };
   if (cloud?.online) return { text: `Cette demande ne peut se faire que sur ton Mac, et il est éteint ou en veille${last}`, stuck: true };
   return { text: cloud ? `Ni le rendu cloud ni ton Mac ne sont connectés${last ? ` : Mac${last.replace(/[()]/g, "")}` : ""}` : `Ton Mac est éteint ou en veille${last}`, stuck: true };
 }
