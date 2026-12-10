@@ -1,5 +1,7 @@
 import "server-only";
+import type { SpaceBilling } from "@/lib/plans";
 import { createSpace, db, listSpaces, removeMember, renameSpace } from "./db";
+import { spaceBilling } from "./billing";
 import { spaceSpend } from "./costs";
 import { deletionRequest } from "./space-data";
 import { type Member, spaceMembers, spaceRules, type SpaceRules } from "./space-team";
@@ -12,7 +14,7 @@ import { MAIN_SPACE, runInSpace } from "./space";
  */
 
 export type SpaceProject = { id: string; name: string; hue: number };
-export type SpaceOverview = { id: string; name: string; createdAt: string; main: boolean; members: Member[]; rules: SpaceRules; deletionAsked?: string; spend: { chf: number; budget?: number }; projects: SpaceProject[]; accounts: number; posts: number; media: number };
+export type SpaceOverview = { id: string; name: string; createdAt: string; main: boolean; members: Member[]; rules: SpaceRules; deletionAsked?: string; spend: { chf: number; budget?: number }; billing?: SpaceBilling; projects: SpaceProject[]; accounts: number; posts: number; media: number };
 
 const counts = (table: "accounts" | "posts" | "media") =>
   new Map((db().prepare(`select space_id as id, count(*) as n from ${table} group by space_id`).all() as { id: string; n: number }[]).map((r) => [r.id, r.n]));
@@ -27,6 +29,7 @@ export function spacesOverview(): SpaceOverview[] {
     rules: spaceRules(s.id),
     deletionAsked: deletionRequest(s.id)?.at,
     spend: runInSpace(s.id, () => spaceSpend(s.id)),
+    ...(s.id === MAIN_SPACE ? {} : { billing: spaceBilling(s.id) }),
     projects: projects.filter((p) => p.space_id === s.id).map(({ id, name, hue }) => ({ id, name, hue })),
     accounts: accounts.get(s.id) ?? 0,
     posts: posts.get(s.id) ?? 0,

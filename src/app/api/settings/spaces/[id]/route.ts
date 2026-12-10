@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { listSpaces } from "@/server/db";
+import { setOwnerPlan } from "@/server/billing";
 import { setSpaceBudget } from "@/server/costs";
 import { purgeSpace } from "@/server/space-data";
 import { saveSpaceRules } from "@/server/space-team";
@@ -15,6 +16,13 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (b.name === undefined && "budget" in b) {
     if (!listSpaces().some((s) => s.id === id) || id === "main") return NextResponse.json({ error: "Espace introuvable" }, { status: 404 });
     setSpaceBudget(id, b.budget);
+    return NextResponse.json({ ok: true });
+  }
+  // Its plan, set by hand (METRI-81): { plan: "creer" } offered or paid outside Stripe, { plan: null } for none.
+  if (b.name === undefined && "plan" in b) {
+    if (!listSpaces().some((s) => s.id === id)) return NextResponse.json({ error: "Espace introuvable" }, { status: 404 });
+    const refused = setOwnerPlan(id, b.plan);
+    if (refused) return NextResponse.json({ error: refused }, { status: 400 });
     return NextResponse.json({ ok: true });
   }
   if (b.name === undefined && typeof b.creatorsPublish === "boolean") {

@@ -19,5 +19,6 @@ export const PROCESSORS: Processor[] = [
   { name: "treg", role: "Relais de publication vers les réseaux sociaux", data: "Les posts à publier et leurs médias", where: "Union européenne et États-Unis" },
   { name: "Réseaux sociaux (Meta, TikTok, YouTube, X, LinkedIn)", role: "Destinataires des publications", data: "Ce que tu publies", where: "Selon chaque réseau", when: "Quand un post part" },
   { name: "Pexels", role: "Recherche d'images et de vidéos libres de droits", data: "Les mots-clés de recherche, aucune donnée personnelle", where: "Allemagne et États-Unis", when: "Si des plans de coupe sont cherchés" },
+  { name: "Stripe", role: "Paiement de l'abonnement et factures", data: "Ton adresse e-mail, tes coordonnées de paiement (jamais vues par Metricove) et tes factures", where: "Irlande et États-Unis", when: "Si tu paies ton abonnement par carte" },
   { name: "Fournisseur de mail (SMTP)", role: "Envoi des invitations et des résumés", data: "Ton adresse e-mail et le contenu des mails", where: "Selon le fournisseur configuré" },
 ];

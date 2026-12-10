@@ -2,6 +2,7 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { DATA_DIR, db, getSetting, listAccounts, listMedia, listPosts, listProjects, listSpaces, removeMember, setSetting } from "./db";
+import { endSpaceBilling } from "./billing";
 import { forgetStyleInLibrary } from "./library";
 import { appUrl, mailLayout, mailReady, sendMail } from "./mailer";
 import { removeMediaFile } from "./media-store";
@@ -119,6 +120,8 @@ export async function purgeSpace(space: string, confirm: unknown): Promise<Purge
     fs.rmSync(path.join(DATA_DIR, "sources", p.replace(/[^\w-]/g, "")), { recursive: true, force: true });
   }
 
+  // Its Stripe subscription stops now, before its data goes (METRI-81).
+  await endSpaceBilling(space);
   conn.transaction(() => {
     const del = (sql: string, list: string[]) => {
       const q = conn.prepare(sql);
