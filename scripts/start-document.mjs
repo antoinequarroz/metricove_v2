@@ -110,3 +110,16 @@ test("« Tout appliquer » : style principal puis un style par produit, copié a
   assert.equal(r.body.profile.look.video.highlight, "#4f56e8");
   assert.equal(r.body.profile.strategy, reading.strategy, "la stratégie reste celle du projet");
 });
+
+test("le rendu cloud prend les lectures et les plans (le Mac est éteint)", async () => {
+  const r = await call("/api/montage/jobs", { method: "POST", body: JSON.stringify({ kind: "brand", mode: "charte", projectId: project.id, text: "Fond #efede8, accent #12805c." }) });
+  assert.equal(r.status < 300, true, JSON.stringify(r.body));
+  let got;
+  for (let i = 0; i < 20 && got?.job?.id !== r.body.job.id; i++) {
+    const c = await call("/api/montage/worker/cloud", { method: "POST", headers: { "x-metricove-worker": "cloud" }, body: JSON.stringify({ version: "0.32.0" }) });
+    if (c.status === 204) break;
+    got = c.body;
+  }
+  assert.equal(got?.job?.id, r.body.job.id, "le cloud aurait laissé la lecture au Mac");
+  assert.equal(got.job.run.on, "cloud");
+});
