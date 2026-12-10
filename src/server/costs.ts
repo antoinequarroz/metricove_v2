@@ -2,6 +2,7 @@ import "server-only";
 import { format } from "date-fns";
 import { cleanRates, costOf, type CostRates, type CostSummary, DEFAULT_RATES, fmtChf, MAX_BUDGET } from "@/lib/costs";
 import { getSetting, listProjects, setSetting } from "./db";
+import { currentSpace, MAIN_SPACE } from "./space";
 import { listJobs } from "./montage";
 
 const KEY = "cost-rates";
@@ -25,7 +26,8 @@ export function budgetsOf(): Record<string, number> {
 /** Sets or removes (null, 0, empty) the budget of the projects given; the others stay. */
 export function saveBudgets(raw: unknown) {
   if (!raw || typeof raw !== "object") return;
-  const next = budgetsOf();
+  // Every space's budgets live in one setting: the other spaces' stay as they are.
+  const next = { ...(getSetting<Record<string, number>>(BUDGETS) ?? {}) };
   const ids = new Set(listProjects().map((p) => p.id));
   for (const [id, v] of Object.entries(raw as Record<string, unknown>)) {
     if (!ids.has(id)) continue;
@@ -40,8 +42,30 @@ export function saveBudgets(raw: unknown) {
  * Why a new generation for this project must wait (its budget of the month is spent), or undefined. Publishing,
  * renders of a version already made and work without a project never wait.
  */
+/** The monthly budget of a client space, set by Antoine in Réglages → Clients: all its projects together, in francs. */
+const spaceBudgetKey = (space: string) => `space-budget:${space}`;
+export const spaceBudget = (space: string): number | undefined => {
+  const v = getSetting<number>(spaceBudgetKey(space));
+  return typeof v === "number" && v > 0 ? v : undefined;
+};
+export function setSpaceBudget(space: string, raw: unknown) {
+  const n = Number(typeof raw === "string" ? raw.replace(",", ".") : raw);
+  setSetting(spaceBudgetKey(space), raw === null || raw === "" || !Number.isFinite(n) || n <= 0 ? undefined : Math.min(Math.round(n * 100) / 100, MAX_BUDGET));
+}
+
+/** What a client space spent this month (its own jobs: the request is narrowed to it), against its budget. */
+export function spaceSpend(space: string, now = new Date()) {
+  return { chf: costSummary(now).total.chf, budget: spaceBudget(space) };
+}
+
 export function budgetBlock(projectId: string | undefined | null, now = new Date()): string | undefined {
   if (!projectId) return;
+  // A client space's budget, for all its projects (a request in that space only sees its own jobs).
+  const space = currentSpace();
+  if (space && space !== MAIN_SPACE) {
+    const { chf, budget } = spaceSpend(space, now);
+    if (budget && chf >= budget) return `Budget du mois atteint pour ton espace : ${fmtChf(chf)} sur ${fmtChf(budget)}. Les publications continuent ; les nouvelles générations reprennent le mois prochain, ou quand Metricove augmente le budget.`;
+  }
   const budget = budgetsOf()[projectId];
   if (!budget) return;
   const p = costSummary(now).projects.find((x) => x.id === projectId);

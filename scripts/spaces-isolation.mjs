@@ -75,7 +75,7 @@ test("un espace ne lit, ne déplace ni ne supprime un post d'un autre", async ()
 });
 
 test("les réglages de l'app restent à Antoine", async () => {
-  for (const path of ["/api/settings/mail", "/api/settings/workers", "/api/settings/spaces", "/api/mcp/keys", "/api/accounts/sync"]) assert.equal((await call(asB, path)).status, 403, path);
+  for (const path of ["/api/settings/mail", "/api/settings/workers", "/api/settings/spaces", "/api/mcp/keys"]) assert.equal((await call(asB, path)).status, 403, path);
 });
 
 test("on ne change pas d'espace en trichant", async () => {

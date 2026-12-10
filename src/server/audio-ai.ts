@@ -18,6 +18,8 @@ import {
   type VoiceProvider,
 } from "@/lib/audio-ai";
 import { getSetting, setSetting } from "./db";
+import { currentSpace, MAIN_SPACE } from "./space";
+import { seal, unseal } from "./worker-secrets";
 
 type Keys = { elevenlabs?: string; google?: string };
 const KEYS = "audioKeys";
@@ -29,7 +31,40 @@ const ENV: Record<keyof Keys, string | undefined> = {
 };
 
 const stored = () => getSetting<Keys>(KEYS) ?? {};
-export const audioKey = (p: keyof Keys) => stored()[p] || ENV[p]?.trim() || "";
+
+/** A client space's own keys (espaces clients), sealed; without them, the space uses Metricove's. */
+type SpaceKeys = Partial<Record<keyof Keys, ReturnType<typeof seal>>>;
+const spaceKeysKey = (space: string) => `space-audio-keys:${space}`;
+const clientSpace = () => {
+  const s = currentSpace();
+  return s && s !== MAIN_SPACE ? s : undefined;
+};
+export function spaceAudioKey(space: string, p: keyof Keys): string {
+  const sealed = getSetting<SpaceKeys>(spaceKeysKey(space))?.[p];
+  if (!sealed) return "";
+  try {
+    return unseal(sealed);
+  } catch {
+    return "";
+  }
+}
+export function setSpaceAudioKey(space: string, p: keyof Keys, key: string) {
+  const s = { ...(getSetting<SpaceKeys>(spaceKeysKey(space)) ?? {}) };
+  if (key) s[p] = seal(key);
+  else delete s[p];
+  setSetting(spaceKeysKey(space), Object.keys(s).length ? s : undefined);
+}
+/** For a client's Réglages: which keys are theirs, and whether Metricove's stands in. Never a key. */
+export const spaceKeysOverview = (space: string) => ({
+  own: { elevenlabs: !!spaceAudioKey(space, "elevenlabs"), google: !!spaceAudioKey(space, "google") },
+  metricove: { elevenlabs: !!(stored().elevenlabs || ENV.elevenlabs?.trim()), google: !!(stored().google || ENV.google?.trim()) },
+});
+
+/** The key used now: the client space's own, else Metricove's (Réglages, then the .env). */
+export const audioKey = (p: keyof Keys) => {
+  const space = clientSpace();
+  return (space && spaceAudioKey(space, p)) || stored()[p] || ENV[p]?.trim() || "";
+};
 
 export function audioPrefs(): AudioPrefs {
   const p = getSetting<Partial<AudioPrefs>>(PREFS) ?? {};

@@ -425,7 +425,13 @@ function NetworksStep({ projectId, refresh }: { projectId: string; refresh: () =
           Ajouter
         </Button>
       </form>
-      <p className="text-[12.5px] text-ink-3">Tu peux tout préparer dès maintenant. La connexion qui permet de publier se fait avec l&apos;équipe Metricove.</p>
+      <p className="text-[12.5px] text-ink-3">
+        Pour publier, relie ensuite tes réseaux avec une équipe treg dans{" "}
+        <Link href="/settings#reseaux" className="font-medium text-ink underline underline-offset-2">
+          Réglages → Réseaux
+        </Link>
+        . Tu peux tout préparer avant.
+      </p>
     </div>
   );
 }

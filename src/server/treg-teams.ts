@@ -1,5 +1,6 @@
 import "server-only";
 import { getSetting, listAccounts, listProjects, saveProject, setSetting } from "./db";
+import { currentSpace, MAIN_SPACE } from "./space";
 import { seal, unseal } from "./worker-secrets";
 import type { Network } from "@/lib/types";
 
@@ -8,7 +9,8 @@ import type { Network } from "@/lib/types";
 // (AES-256-GCM, the key of the render machines' secrets: METRICOVE_SECRETS_KEY or DATA_DIR/secrets.key) and never go
 // back to the browser: Réglages only sees the label, the last 4 characters and the team's connections. The .env
 // (TREG_TOKEN, TREG_TOKENS) is still read, after the teams of the app: a label set in both uses the app's token.
-// Kept per space ("default" for now: each client its own teams, METRI-72).
+// Kept per space: each client space has its own teams (METRI-72 → espaces clients). A label is unique across all spaces
+// (it is part of account ids and names the token the scheduler publishes with).
 
 type Sealed = ReturnType<typeof seal>;
 type StoredTeam = { label: string; sealed: Sealed; hint: string; createdAt: string };
@@ -17,14 +19,31 @@ type Stored = Record<string, StoredTeam[]>;
 const SETTING = "tregTeams";
 /** Team label → project id: the accounts of the team join that project (set for the app's teams and the .env's). */
 const PROJECTS = "tregTeamProjects";
-const SPACE = "default";
+/** Antoine's teams were stored under "default" before the spaces: they are his. */
+const LEGACY = "default";
+const spaceKey = (space: string) => (space === MAIN_SPACE ? LEGACY : space);
+/** The space a request works in; the scheduler (no space) sees every space's teams. */
+const here = () => currentSpace();
 /** A label becomes part of account ids (treg-<label>-<network>-…): letters, digits and _ (a - would let "ig" match "ig-2"). */
 export const TEAM_LABEL = /^[a-z0-9][a-z0-9_]{0,23}$/;
 const TOKEN = /^[A-Za-z0-9_\-.:=+/]{16,400}$/;
 
 const tregBase = () => (process.env.TREG_URL ?? "https://treg.to").replace(/\/+$/, "");
-const stored = (): StoredTeam[] => getSetting<Stored>(SETTING)?.[SPACE] ?? [];
-const save = (teams: StoredTeam[]) => setSetting(SETTING, { ...(getSetting<Stored>(SETTING) ?? {}), [SPACE]: teams });
+const everySpace = (): StoredTeam[] => Object.values(getSetting<Stored>(SETTING) ?? {}).flat();
+/** The teams of the current space; every space's for the scheduler and the render machines. */
+const stored = (): StoredTeam[] => {
+  const space = here();
+  return space ? (getSetting<Stored>(SETTING)?.[spaceKey(space)] ?? []) : everySpace();
+};
+const save = (teams: StoredTeam[]) => {
+  const space = here() ?? MAIN_SPACE;
+  setSetting(SETTING, { ...(getSetting<Stored>(SETTING) ?? {}), [spaceKey(space)]: teams });
+};
+/** The .env's teams are Antoine's: a client space never sees nor uses them. */
+const envHere = () => {
+  const space = here();
+  return !space || space === MAIN_SPACE ? envTregTokens() : new Map<string, string>();
+};
 const projectsOf = () => getSetting<Record<string, string>>(PROJECTS) ?? {};
 
 /** The tokens of the .env, as before: TREG_TOKEN (team "main") and TREG_TOKENS=label:token,… */
@@ -54,7 +73,7 @@ export function appTregTokens(): Map<string, string> {
 /** Every team Metricove publishes with: the app's first, then the .env's that the app does not have. */
 export function allTregTokens(): Map<string, string> {
   const map = appTregTokens();
-  for (const [label, token] of envTregTokens()) if (!map.has(label)) map.set(label, token);
+  for (const [label, token] of envHere()) if (!map.has(label)) map.set(label, token);
   return map;
 }
 
@@ -104,7 +123,7 @@ export type TregTeamView = {
 /** For Réglages: each team, where its token comes from, its connections in treg, its project. Never a token. */
 export async function tregTeamsOverview(): Promise<TregTeamView[]> {
   const app = stored();
-  const env = envTregTokens();
+  const env = envHere();
   const appTokens = appTregTokens();
   const projects = projectsOf();
   const accounts = listAccounts();
@@ -142,15 +161,18 @@ export async function addTregTeam(input: { label: unknown; token: unknown }): Pr
   const label = typeof input.label === "string" ? input.label.trim().toLowerCase() : "";
   const token = typeof input.token === "string" ? input.token.trim() : "";
   if (!TEAM_LABEL.test(label)) return "Nom d'équipe : 1 à 24 lettres minuscules, chiffres ou _ (par exemple perso, ig2)";
-  if (stored().some((t) => t.label === label)) return `L'équipe « ${label} » existe déjà`;
+  if (taken(label)) return `Le nom « ${label} » est déjà pris : choisis-en un autre`;
   if (!TOKEN.test(token)) return "Collez le jeton donné par « treg org agent-new metricove » (sans espace)";
   const read = await readConnections(token);
   if ("error" in read) return `Jeton non vérifié : ${read.error}`;
   // Read again after the call: two tabs adding the same label at once keep only the first.
   const teams = stored();
-  if (teams.some((t) => t.label === label)) return `L'équipe « ${label} » existe déjà`;
+  if (taken(label)) return `Le nom « ${label} » est déjà pris : choisis-en un autre`;
   save([...teams, { label, sealed: seal(token), hint: token.slice(-4), createdAt: new Date().toISOString() }]);
 }
+
+/** A label in use in any space, or in the .env. */
+const taken = (label: string) => everySpace().some((t) => t.label === label) || envTregTokens().has(label);
 
 /** Removes a team of the app (a team of the .env is removed in the .env). Its accounts stay, disconnected at the next sync. */
 export function removeTregTeam(label: string): boolean {
@@ -159,7 +181,7 @@ export function removeTregTeam(label: string): boolean {
   save(teams.filter((t) => t.label !== label));
   // Its Facebook choice goes with it; its project too, unless the .env still has the team.
   setSetting(`treg.facebook.${label}`, null);
-  if (!envTregTokens().has(label)) setTeamProject(label, null);
+  if (!envHere().has(label)) setTeamProject(label, null);
   return true;
 }
 
@@ -194,4 +216,4 @@ export function applyTeamProjects() {
 }
 
 /** Are there teams in Réglages? Then Metricove publishes with treg even without PUBLISHER=treg in the .env. */
-export const hasAppTregTeams = () => stored().length > 0;
+export const hasAppTregTeams = () => everySpace().length > 0;

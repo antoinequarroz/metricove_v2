@@ -93,6 +93,18 @@ function ClientSettings() {
             </Group>
           )}
           {space.role === "admin" && (
+            <Group id="reseaux" title="Réseaux">
+              <TregSection api="/api/space/treg" />
+              <AccountsSection delay={40} />
+            </Group>
+          )}
+          {space.role === "admin" && (
+            <Group id="ia" title="IA, clés et coûts">
+              <ClientKeys />
+              <ClientCosts />
+            </Group>
+          )}
+          {space.role === "admin" && (
             <Group id="donnees" title="Données">
               <ClientData />
             </Group>
@@ -111,6 +123,117 @@ function ClientSettings() {
         </div>
       </div>
     </>
+  );
+}
+
+/** A client's own ElevenLabs and Google keys (espaces clients); without them, Metricove's are used. */
+function ClientKeys() {
+  type Keys = { own: Record<"elevenlabs" | "google", boolean>; metricove: Record<"elevenlabs" | "google", boolean> };
+  const [keys, setKeys] = useState<Keys | null>(null);
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState("");
+  useEffect(() => {
+    fetch("/api/space/keys")
+      .then((r) => r.json())
+      .then(setKeys)
+      .catch(() => {});
+  }, []);
+  const save = async (provider: "elevenlabs" | "google", key: string) => {
+    setBusy(provider);
+    try {
+      const r = await fetch("/api/space/keys", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider, key }) });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(b.error ?? `Erreur ${r.status}`);
+      setKeys(b);
+      setDraft((d) => ({ ...d, [provider]: "" }));
+      toast.success(key ? "Clé enregistrée" : "Clé retirée");
+    } catch (e) {
+      toast.error("Pas enregistrée", { description: (e as Error).message });
+    } finally {
+      setBusy("");
+    }
+  };
+  const rows = [
+    { id: "elevenlabs" as const, name: "ElevenLabs", what: "voix off et musique" },
+    { id: "google" as const, name: "Google", what: "voix, musique et lecture d'images" },
+  ];
+  return (
+    <Section title="Tes clés" hint="Metricove fournit l'IA qui écrit et monte. Pour la voix et la musique, tu peux brancher ton propre compte : il passe avant celui de Metricove.">
+      <div className="flex flex-col divide-y divide-line">
+        {rows.map((r) => (
+          <form
+            key={r.id}
+            className="flex flex-wrap items-center gap-2 p-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (draft[r.id]?.trim()) void save(r.id, draft[r.id].trim());
+            }}
+          >
+            <p className="min-w-0 flex-1 basis-56 text-[13.5px]">
+              <span className="font-medium">{r.name}</span> <span className="text-ink-3">· {r.what}</span>
+              <span className="block text-[12.5px] text-ink-3">
+                {!keys ? "Lecture…" : keys.own[r.id] ? "Ta clé est utilisée." : keys.metricove[r.id] ? "Tu utilises celle de Metricove." : "Pas de clé : cette fonction est coupée."}
+              </span>
+            </p>
+            {keys?.own[r.id] ? (
+              <Button type="button" size="sm" variant="ghost" disabled={busy === r.id} onClick={() => void save(r.id, "")}>
+                Retirer ma clé
+              </Button>
+            ) : (
+              <>
+                <input
+                  type="password"
+                  autoComplete="off"
+                  className={cn(inputClass, "h-9 max-w-xs flex-1 text-[13.5px]")}
+                  placeholder={`Clé ${r.name}`}
+                  value={draft[r.id] ?? ""}
+                  onChange={(e) => setDraft((d) => ({ ...d, [r.id]: e.target.value }))}
+                  aria-label={`Clé ${r.name}`}
+                />
+                <Button type="submit" size="sm" disabled={!draft[r.id]?.trim() || busy === r.id}>
+                  Enregistrer
+                </Button>
+              </>
+            )}
+          </form>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+/** What the space spent this month on generations, against the budget Metricove gave it. */
+function ClientCosts() {
+  const [spend, setSpend] = useState<{ chf: number; budget?: number } | null>(null);
+  useEffect(() => {
+    fetch("/api/space/costs")
+      .then((r) => r.json())
+      .then(setSpend)
+      .catch(() => {});
+  }, []);
+  const chf = (n: number) => `${n.toFixed(2).replace(".", ",")} CHF`;
+  const ratio = spend?.budget ? Math.min(1, spend.chf / spend.budget) : 0;
+  return (
+    <Section title="Coûts du mois" hint="Ce que les textes, les plans et les montages de ton espace ont coûté ce mois. Les publications ne comptent pas.">
+      <div className="flex flex-col gap-2 p-4">
+        {!spend ? (
+          <p className="text-[13px] text-ink-3">Lecture…</p>
+        ) : (
+          <>
+            <p className="text-[14px]">
+              <span className="font-display text-[24px]">{chf(spend.chf)}</span>
+              {spend.budget ? <span className="text-ink-3"> sur {chf(spend.budget)}</span> : <span className="text-ink-3"> · pas de budget fixé</span>}
+            </p>
+            {spend.budget ? (
+              <div className="h-1.5 overflow-hidden rounded-full bg-ink/[0.07]">
+                <div className={cn("h-full rounded-full", ratio >= 1 ? "bg-danger" : ratio > 0.8 ? "bg-warn" : "bg-accent")} style={{ width: `${ratio * 100}%` }} />
+              </div>
+            ) : null}
+            {spend.budget && ratio >= 1 ? <p className="text-[12.5px] text-danger">Budget atteint : les publications continuent, les nouvelles générations reprennent le mois prochain.</p> : null}
+          </>
+        )}
+      </div>
+    </Section>
   );
 }
 

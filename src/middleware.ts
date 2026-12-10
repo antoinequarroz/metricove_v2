@@ -7,7 +7,7 @@ import { type Role, ROLE_HEADER, roleRefusal, signRole } from "./server/roles";
 import { isWorkerRoute, WORKER_TOKEN_PREFIX, workerOfToken } from "./server/worker-tokens";
 
 /** Routes of the whole app, not of one space (METRI-72, first part): only Antoine's space reaches them. */
-const MAIN_ONLY = /^\/(api\/(settings|mcp\/keys|hermes|accounts\/sync|montage\/rushes|montage\/worker|library|broll|oauth\/authorize)|oauth\/authorize)(\/|$)/;
+const MAIN_ONLY = /^\/(api\/(settings|mcp\/keys|hermes|montage\/rushes|montage\/worker|library|broll|oauth\/authorize)|oauth\/authorize)(\/|$)/;
 
 /**
  * Lets the request through, in a space (METRI-72): the route reads it from a header the middleware signs, and a
