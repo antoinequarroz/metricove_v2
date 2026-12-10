@@ -150,6 +150,9 @@ const WORKER_ROUTES: [string, RegExp][] = [
   ["GET", /^\/api\/montage\/rushes\/[\w-]+\/file$/],
   ["DELETE", /^\/api\/montage\/rushes\/[\w-]+\/file$/],
   ["GET", /^\/api\/profiles\/[\w-]+\/images\/[\w.-]+$/],
+  // The documents of a reading (stratégie, charte, « Démarrer d'un document »): without it the cloud got 401 and said
+  // « Aucun document lisible ».
+  ["GET", /^\/api\/profiles\/[\w-]+\/sources\/[\w.-]+$/],
   ["GET", /^\/api\/projects$/],
   ["POST", /^\/api\/uploads$/],
   ["PUT", /^\/api\/uploads\/[\w-]+$/],

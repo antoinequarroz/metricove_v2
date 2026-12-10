@@ -8,7 +8,7 @@
 import { statSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { ensureDir, log } from "../util.mjs";
-import { askStream } from "../claude.mjs";
+import { askStream, timeFor } from "../claude.mjs";
 import { cleanMotion } from "../motion.mjs";
 import { ENERGY_PACE, motionStyleOf, referenceImages } from "../voice.mjs";
 import { voiceOfJob } from "./narration.mjs";
@@ -320,7 +320,7 @@ async function makeVideo(ctx, last) {
       schema: scoreSchema({ voice: !!voice, music: gen, engine }),
       cwd: writeDir,
       tools: ref.files.length ? "Read" : "",
-      timeoutMs: R.claudeWriteMin * 60_000,
+      timeoutMs: timeFor(cfg, R.claudeWriteMin) * 60_000,
       what: "write",
     }, (raw) => ({ raw, c: cleanScore(raw, { target: m.seconds, pace: m.pace, seed, request: m.request, source: m.source, direction: m.direction, engine }) }));
     rmSync(writeDir, { recursive: true, force: true });
@@ -377,7 +377,7 @@ async function reviseVideo(ctx, from) {
       schema: reviseSchema({ voice: !!video.voiceOver, engine: video.engine }),
       cwd: reviseDir,
       tools: drawn.some((d) => d.file) ? "Read" : "",
-      timeoutMs: R.claudeReviseMin * 60_000,
+      timeoutMs: timeFor(cfg, R.claudeReviseMin) * 60_000,
       what: "revise",
     }, (rev) => {
       const merged = mergeRevision(video, rev, open);

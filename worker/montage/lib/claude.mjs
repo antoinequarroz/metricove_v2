@@ -75,7 +75,7 @@ export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 export const withModel = (model, fn, effort) =>
   modelScope.run({ model: typeof model === "string" && MODEL_OK.test(model) && model.length <= 60 ? model : "", effort: EFFORTS.includes(effort) ? effort : "" }, fn);
 export const modelOf = (cfg) => modelScope.getStore()?.model || cfg.claude.model || "";
-export const effortOf = (cfg) => modelScope.getStore()?.effort || (EFFORTS.includes(cfg.claude.effort) ? cfg.claude.effort : "");
+export const effortOf = (cfg) => modelScope.getStore()?.effort || (EFFORTS.includes(cfg?.claude?.effort) ? cfg.claude.effort : "");
 const modelArgs = (cfg) => [...(modelOf(cfg) ? ["--model", modelOf(cfg)] : []), ...(effortOf(cfg) ? ["--effort", effortOf(cfg)] : [])];
 
 export async function ask(cfg, prompt, schema, cwd) {
@@ -340,8 +340,15 @@ export function flagsNote(why) {
   return "Relecture en images désactivée : mets Claude Code à jour sur le Mac.";
 }
 
+/**
+ * Le temps laissé à une écriture selon la puissance demandée : « max » réfléchit bien plus longtemps (le 10.12, quatre
+ * reels « puissance max » avec des images arrêtés à 6 min sans rien écrire). Plafonné à `cap` minutes.
+ */
+export const EFFORT_TIME = { xhigh: 1.75, max: 2.5 };
+export const timeFor = (cfg, minutes, cap = 15) => Math.min(cap, minutes * (EFFORT_TIME[effortOf(cfg)] ?? 1));
+
 const TIMEOUT_TEXT = {
-  write: (d) => `Claude n'a pas fini d'écrire la vidéo en ${d} et a été arrêté. Réessaie, ou raccourcis la demande.`,
+  write: (d) => `Claude n'a pas fini d'écrire la vidéo en ${d} et a été arrêté. Réessaie, ou raccourcis la demande, ou baisse la puissance de Claude.`,
   review: (d) => `Claude n'a pas fini de relire les images en ${d}.`,
   revise: (d) => `Claude n'a pas fini la retouche en ${d} et a été arrêté. Réessaie avec une demande plus précise.`,
 };
