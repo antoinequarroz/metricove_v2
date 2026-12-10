@@ -173,7 +173,7 @@ Puis, dans le tableau de bord Stripe :
 1. Développeurs → Webhooks → Ajouter un endpoint : `https://metricove.postmelo.ch/api/billing/webhook`, avec les événements `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` et `invoice.payment_failed`. Le secret de signature (`whsec_...`) va dans `STRIPE_WEBHOOK_SECRET`.
 2. Paramètres → Portail client : active-le (factures, moyen de paiement, résiliation).
 
-Essaie d'abord avec les clés de test (`sk_test_...`) et la carte 4242 4242 4242 4242. Les produits « Metricove Publier / Créer / Studio » sont créés tout seuls au premier paiement.
+Essaie d'abord avec les clés de test (`sk_test_...`) et la carte 4242 4242 4242 4242. Les produits « Metricove Publier / Créer / Studio » sont créés tout seuls au premier paiement. Les vidéos en plus du quota (si le client les permet) s'ajoutent comme lignes à sa prochaine facture, sans autre réglage.
 
 ## Machines de rendu (METRI-69)
 

@@ -300,7 +300,12 @@ function SpaceRow({ space, spaces, onChanged }: { space: Space; spaces: Space[];
               <p className="text-[13px]">
                 {PLANS[space.billing.plan].name} · {STATUS_LABEL[space.billing.status ?? "active"]}
                 {space.billing.yearly ? " · à l'année" : ""} · payée par Stripe
-                <span className="text-ink-3"> · vidéos ce mois : {fmtUnits(space.billing.used)} sur {space.billing.quota}</span>
+                <span className="text-ink-3">
+                  {" "}
+                  · vidéos ce mois : {fmtUnits(space.billing.used)} sur {space.billing.quota}
+                  {space.billing.overage.used ? `, dont ${fmtUnits(space.billing.overage.used)} en plus` : ""}
+                  {space.billing.overage.on ? ` · en plus permis jusqu'à ${space.billing.overage.max}` : ""}
+                </span>
               </p>
             ) : (
               <div className="flex flex-wrap items-center gap-2">

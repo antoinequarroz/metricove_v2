@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { isPlanId, PLANS } from "@/lib/plans";
-import { choosePlan, portalUrl, spaceBilling } from "@/server/billing";
+import { choosePlan, portalUrl, setOverage, spaceBilling } from "@/server/billing";
 import { currentSpace, MAIN_SPACE } from "@/server/space";
 import { MEMBER_COOKIE } from "@/server/space-members";
 
@@ -38,4 +38,13 @@ export async function POST(req: Request) {
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 502 });
   }
+}
+
+/** { on, max } : permettre les vidéos en plus du quota, sur la facture Stripe, avec un plafond par mois. */
+export async function PUT(req: Request) {
+  const s = clientSpace();
+  if (!s) return NextResponse.json({ error: "Ton espace n'a pas d'abonnement" }, { status: 400 });
+  const refused = setOverage(s, (await req.json().catch(() => ({}))) as { on?: unknown; max?: unknown });
+  if (refused) return NextResponse.json({ error: refused }, { status: 400 });
+  return NextResponse.json({ billing: spaceBilling(s) });
 }

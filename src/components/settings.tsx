@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { NetworkBadge } from "@/lib/networks";
-import { type Plan, type SpaceBilling, STATUS_LABEL, yearlyChf } from "@/lib/plans";
+import { OVERAGE_CHF, type Plan, type SpaceBilling, STATUS_LABEL, yearlyChf } from "@/lib/plans";
 import { applyTheme, readTheme, type Theme } from "@/lib/theme";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -248,12 +248,14 @@ function ClientBilling() {
   const [data, setData] = useState<{ billing: SpaceBilling; plans: Plan[] } | null>(null);
   const [yearly, setYearly] = useState(false);
   const [busy, setBusy] = useState("");
+  const [extraMax, setExtraMax] = useState("");
   useEffect(() => {
     fetch("/api/space/billing")
       .then((r) => r.json())
       .then((b) => {
         setData(b);
         if (b.billing?.yearly) setYearly(true);
+        if (b.billing?.overage) setExtraMax(String(b.billing.overage.max));
       })
       .catch(() => {});
     const url = new URL(window.location.href);
@@ -274,6 +276,21 @@ function ClientBilling() {
       toast.success("Formule changée", { description: "La différence est calculée au prorata sur ta prochaine facture." });
     } catch (e) {
       toast.error("Pas fait", { description: (e as Error).message });
+    } finally {
+      setBusy("");
+    }
+  };
+  const overage = async (body: { on?: boolean; max?: number }) => {
+    setBusy("overage");
+    try {
+      const r = await fetch("/api/space/billing", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(b.error ?? `Erreur ${r.status}`);
+      setData((d) => (d ? { ...d, billing: b.billing } : d));
+      setExtraMax(String(b.billing.overage.max));
+      toast.success(body.on === false ? "Vidéos en plus coupées" : "Enregistré");
+    } catch (e) {
+      toast.error("Pas enregistré", { description: (e as Error).message });
     } finally {
       setBusy("");
     }
@@ -309,15 +326,52 @@ function ClientBilling() {
               </Button>
             )}
           </div>
-          <p className="text-[13px] text-ink-2">
-            Vidéos ce mois : <span className="font-medium tabular-nums">{units(billing.used)}</span>
-            {billing.quota ? ` sur ${billing.quota}` : ""}
+          <p className="flex flex-wrap gap-x-4 text-[13px] text-ink-2">
+            <span>
+              Vidéos ce mois : <span className="font-medium tabular-nums">{units(billing.used)}</span>
+              {billing.quota ? ` sur ${billing.quota}` : ""}
+              {billing.overage.used ? `, dont ${units(billing.overage.used)} en plus` : ""}
+            </span>
+            {billing.brandsMax ? (
+              <span>
+                Marques : <span className="font-medium tabular-nums">{billing.brands}</span> sur {billing.brandsMax}
+              </span>
+            ) : null}
           </p>
           {billing.quota ? (
             <div className="h-1.5 overflow-hidden rounded-full bg-ink/[0.07]">
               <div className={cn("h-full rounded-full", ratio >= 1 ? "bg-danger" : ratio > 0.8 ? "bg-warn" : "bg-accent")} style={{ width: `${ratio * 100}%` }} />
             </div>
           ) : null}
+          {billing.overage.possible && (
+            <div className="mt-2 flex flex-col gap-2 border-t border-line pt-3">
+              <label className="flex items-start gap-2.5 text-[13.5px]">
+                <input type="checkbox" className="mt-0.5 size-4 accent-[var(--color-accent)]" checked={billing.overage.on} disabled={busy === "overage"} onChange={(e) => overage({ on: e.target.checked })} />
+                <span>
+                  Continuer au-delà du quota
+                  <span className="block text-[12.5px] text-ink-3">
+                    {OVERAGE_CHF} CHF le reel, {OVERAGE_CHF / 2} CHF la face cam, ajoutés à ta prochaine facture. Sinon, les nouvelles vidéos attendent le mois suivant.
+                  </span>
+                </span>
+              </label>
+              {billing.overage.on && (
+                <form
+                  className="flex flex-wrap items-center gap-2 pl-6.5 text-[13px] text-ink-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void overage({ max: Number(extraMax) });
+                  }}
+                >
+                  Au plus
+                  <input inputMode="numeric" className="h-8 w-16 rounded-lg border border-line-strong bg-surface px-2 text-center tabular-nums outline-none focus:border-accent/60" value={extraMax} onChange={(e) => setExtraMax(e.target.value)} aria-label="Vidéos en plus par mois, au plus" />
+                  vidéos en plus par mois, soit {Number(extraMax) > 0 ? Number(extraMax) * OVERAGE_CHF : 0} CHF au maximum.
+                  <Button type="submit" size="sm" variant="ghost" disabled={busy === "overage" || extraMax === String(billing.overage.max)}>
+                    Enregistrer
+                  </Button>
+                </form>
+              )}
+            </div>
+          )}
           {billing.status === "past_due" && <p className="text-[12.5px] text-danger">Le dernier paiement n&apos;est pas passé : mets ta carte à jour avec « Factures et carte ».</p>}
         </div>
       </Section>
