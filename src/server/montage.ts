@@ -474,6 +474,10 @@ export function cloudable(job: MontageJob, version: string | undefined = cloudSt
   }
   if (!atLeast(version, CLOUD_MORE_WORKER)) return false;
   if (job.kind === "post") return job.action === "post";
+  // Reading a strategy, a charte or a start document, the content plans and the plan of the month: Claude alone, no
+  // file of the Mac. Before this, they waited for a Mac that is off since the cloud took over.
+  if (job.kind === "brand") return job.action === "brand";
+  if (job.kind === "plan") return job.action === "plan" || job.action === "month";
   if (job.kind !== "montage" || !job.rushIds.length) return false;
   const rushes = new Map(listRushes().map((r) => [r.id, r]));
   if (!job.rushIds.every((id) => rushes.get(id)?.origin === "upload")) return false;
