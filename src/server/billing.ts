@@ -1,8 +1,8 @@
 import "server-only";
 import crypto from "node:crypto";
 import { format } from "date-fns";
-import { isPlanId, PLANS, type PlanId, type PlanStatus, type SpaceBilling, videoUnits, yearlyChf } from "@/lib/plans";
-import { getSetting, listSpaces, setSetting } from "./db";
+import { isPlanId, OVERAGE_CHF, OVERAGE_DEFAULT_MAX, OVERAGE_MAX, PLANS, type PlanId, type PlanStatus, type SpaceBilling, videoUnits, yearlyChf } from "@/lib/plans";
+import { db, getSetting, listSpaces, setSetting } from "./db";
 import { appUrl } from "./mailer";
 import { listJobs } from "./montage";
 import { currentSpace, MAIN_SPACE, runInSpace } from "./space";
@@ -48,33 +48,97 @@ export function videosUsed(space: string, now = new Date()): number {
   return jobs.filter((j) => j.createdAt.startsWith(month) && j.status !== "failed" && j.status !== "cancelled").reduce((n, j) => n + videoUnits(j.kind), 0);
 }
 
+/* ---------- Au-delà du quota (METRI-81, suite) ---------- */
+
+type Overage = { on: boolean; max: number };
+const overageKey = (space: string) => `space-overage:${space}`;
+const overageUsedKey = (space: string, now: Date) => `space-overage-used:${space}:${format(now, "yyyy-MM")}`;
+const overageOf = (space: string): Overage => ({ on: false, max: OVERAGE_DEFAULT_MAX, ...(getSetting<Partial<Overage>>(overageKey(space)) ?? {}) });
+const overageUsed = (space: string, now = new Date()) => getSetting<number>(overageUsedKey(space, now)) ?? 0;
+/** Only a subscription paid by Stripe can carry the extra videos (they go on its next invoice). */
+const canOverage = (s: Stored | undefined) => !!s?.customer && !!s.subscription && s.status === "active" && stripeReady();
+
+/** L'admin client permet (ou non) les vidéos en plus du quota, avec un plafond par mois. */
+export function setOverage(space: string, b: { on?: unknown; max?: unknown }): string | undefined {
+  const s = stored(space);
+  if (b.on === true && !canOverage(s)) return "Les vidéos en plus se paient sur la facture Stripe : il faut un abonnement payé par carte";
+  const max = Math.round(Number(b.max));
+  const next = { ...overageOf(space), ...(typeof b.on === "boolean" ? { on: b.on } : {}), ...(b.max !== undefined && Number.isFinite(max) ? { max: Math.min(OVERAGE_MAX, Math.max(1, max)) } : {}) };
+  setSetting(overageKey(space), next);
+}
+
+/** Brand limit of the plan: the projects of the space. */
+const brandsOf = (space: string) => (db().prepare("select count(*) as n from projects where space_id = ?").get(space) as { n: number }).n;
+
+/** Pourquoi un nouveau projet (une marque) dépasse la formule de l'espace de la requête, ou undefined. */
+export function brandBlock(): string | undefined {
+  const space = currentSpace();
+  if (!space || space === MAIN_SPACE) return;
+  const plan = planOf(space);
+  if (!plan) return;
+  const max = PLANS[plan].brands;
+  if (brandsOf(space) < max) return;
+  return `La formule ${PLANS[plan].name} compte ${max === 1 ? "1 marque" : `${max} marques`} : passe à la formule Studio dans Réglages → Abonnement pour en ajouter une`;
+}
+
 export function spaceBilling(space: string, now = new Date()): SpaceBilling {
   const s = stored(space);
+  const o = overageOf(space);
   return {
     ...(s ? { plan: s.plan, status: s.status, ...(s.yearly ? { yearly: true } : {}), ...(s.periodEnd ? { periodEnd: s.periodEnd } : {}), ...(s.byOwner ? { byOwner: true } : {}), quota: PLANS[s.plan].videos } : {}),
     portal: !!s?.customer && stripeReady(),
     used: videosUsed(space, now),
     stripe: stripeReady(),
+    brands: brandsOf(space),
+    ...(s && s.status !== "canceled" ? { brandsMax: PLANS[s.plan].brands } : {}),
+    overage: { on: o.on && canOverage(s), max: o.max, used: overageUsed(space, now), possible: canOverage(s) },
   };
 }
 
 /**
- * Pourquoi une nouvelle vidéo (reel ou face cam) doit attendre dans l'espace de la requête, ou undefined. Un espace
- * sans formule n'a pas encore de quota : seul son budget compte (le temps que chaque client en choisisse une).
+ * Ce qu'une nouvelle vidéo (reel ou face cam) demande dans l'espace de la requête : rien, attendre (`blocked`), ou
+ * passer en plus du quota (`extra` : les unités à facturer). Un espace sans formule n'a pas encore de quota : seul
+ * son budget compte (le temps que chaque client en choisisse une).
  */
-export function videoQuotaBlock(kind: string, projectId: string | undefined, now = new Date()): string | undefined {
+export function videoQuota(kind: string, projectId: string | undefined, now = new Date()): { blocked?: string; extra?: number } {
   const units = videoUnits(kind);
   const space = currentSpace();
-  if (!units || !space || space === MAIN_SPACE) return;
+  if (!units || !space || space === MAIN_SPACE) return {};
   const s = stored(space);
-  if (!s) return;
+  if (!s) return {};
   // A job without a project belongs to no client space (it would count nowhere): a client's video has a project.
-  if (!projectId) return "Choisis un projet pour cette vidéo : elle compte dans les vidéos du mois de ton espace.";
-  if (s.status === "canceled") return "Ton abonnement Metricove est résilié : choisis une formule dans Réglages → Abonnement pour créer de nouvelles vidéos. Les publications continuent.";
-  if (s.status === "past_due") return "Le dernier paiement de ton abonnement n'est pas passé : mets ta carte à jour dans Réglages → Abonnement. Les publications continuent.";
+  if (!projectId) return { blocked: "Choisis un projet pour cette vidéo : elle compte dans les vidéos du mois de ton espace." };
+  if (s.status === "canceled") return { blocked: "Ton abonnement Metricove est résilié : choisis une formule dans Réglages → Abonnement pour créer de nouvelles vidéos. Les publications continuent." };
+  if (s.status === "past_due") return { blocked: "Le dernier paiement de ton abonnement n'est pas passé : mets ta carte à jour dans Réglages → Abonnement. Les publications continuent." };
   const quota = PLANS[s.plan].videos;
   const used = videosUsed(space, now);
-  if (used + units > quota) return `Quota du mois atteint : ${fmt(used)} vidéos sur ${quota} avec la formule ${PLANS[s.plan].name}. Passe à une formule plus grande dans Réglages → Abonnement, ou attends le mois prochain.`;
+  if (used + units <= quota) return {};
+  const o = overageOf(space);
+  // What is past the quota (a face cam may straddle it: only its part beyond is billed).
+  const extra = Math.min(units, used + units - quota);
+  if (o.on && canOverage(s) && overageUsed(space, now) + extra <= o.max) return { extra };
+  if (o.on && canOverage(s)) return { blocked: `Plafond des vidéos en plus atteint : ${fmt(overageUsed(space, now))} sur ${o.max} ce mois. Relève-le dans Réglages → Abonnement, ou attends le mois prochain.` };
+  return { blocked: `Quota du mois atteint : ${fmt(used)} vidéos sur ${quota} avec la formule ${PLANS[s.plan].name}. Passe à une formule plus grande, ou permets les vidéos en plus (${OVERAGE_CHF} CHF le reel) dans Réglages → Abonnement.` };
+}
+
+/** Met les vidéos en plus du quota sur la prochaine facture Stripe du client, puis les compte pour le plafond. */
+export async function chargeExtra(units: number, title: string, now = new Date()): Promise<string | undefined> {
+  const space = currentSpace();
+  const s = space ? stored(space) : undefined;
+  if (!space || !s?.customer || !s.subscription) return "Pas d'abonnement Stripe pour facturer cette vidéo";
+  try {
+    await stripe("POST", "invoiceitems", {
+      customer: s.customer,
+      subscription: s.subscription,
+      currency: "chf",
+      amount: Math.round(units * OVERAGE_CHF * 100),
+      description: `Vidéo en plus du quota : ${title.slice(0, 80)}`,
+      metadata: { space },
+    });
+  } catch (e) {
+    return `La vidéo en plus n'a pas pu être ajoutée à ta facture : ${(e as Error).message}`;
+  }
+  setSetting(overageUsedKey(space, now), overageUsed(space, now) + units);
 }
 
 const fmt = (n: number) => n.toLocaleString("fr-CH", { maximumFractionDigits: 1 });
@@ -184,6 +248,7 @@ export async function endSpaceBilling(space: string) {
   const s = stored(space);
   if (s?.subscription && s.status !== "canceled" && stripeReady()) await stripe("DELETE", `subscriptions/${s.subscription}`).catch(() => undefined);
   save(space, undefined);
+  setSetting(overageKey(space), undefined);
 }
 
 /** Vérifie la signature Stripe-Signature (t=…,v1=…) d'un webhook, à 5 minutes près. */

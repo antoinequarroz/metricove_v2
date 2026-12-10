@@ -40,6 +40,7 @@ const stripe = http.createServer((req, res) => {
     if (req.url === "/v1/billing_portal/sessions") return send({ url: "https://billing.stripe.test/p_1" });
     if (req.url === "/v1/subscriptions/sub_1" && req.method === "GET") return send({ id: "sub_1", items: { data: [{ id: "si_1" }] } });
     if (req.url === "/v1/subscriptions/sub_1") return send({ id: "sub_1" });
+    if (req.url === "/v1/invoiceitems") return send({ id: "ii_1" });
     res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "inconnu" } }));
   });
 });
@@ -77,6 +78,13 @@ test("Antoine offre une formule : le client voit son quota, au-delà ses nouvell
   const second = await call(as(ADMIN), "/api/space/members", { method: "POST", body: JSON.stringify({ email: `deux-${tag}@exemple.ch`, role: "createur" }) });
   assert.equal(second.status, 400);
   assert.match(second.body.error, /1 personne/);
+  // Publier = 1 brand: a second project waits for a bigger plan.
+  const brand = await call(as(ADMIN), "/api/projects", { method: "POST", body: JSON.stringify({ name: `Deuxième ${tag}` }) });
+  assert.equal(brand.status, 400);
+  assert.match(brand.body.error, /1 marque/);
+  assert.deepEqual([row.billing.brands, row.billing.brandsMax], [1, 1]);
+  // Extra videos go on a Stripe invoice: not for a plan Antoine offered.
+  assert.equal((await call(as(ADMIN), "/api/space/billing", { method: "PUT", body: JSON.stringify({ on: true }) })).status, 400);
 });
 
 test("le client paie par Stripe : page de paiement, webhook signé, changement de formule, portail", async () => {
@@ -121,4 +129,23 @@ test("paiement raté puis résiliation : les nouvelles vidéos attendent, un vie
   assert.equal((await call(as(ADMIN), "/api/space/billing")).body.billing.status, "canceled", "un événement plus ancien est ignoré");
   // A space Metricove does not know (another product on the same Stripe account): accepted, nothing changes.
   assert.equal(await hook({ type: "checkout.session.completed", data: { object: { metadata: { space: "inconnu", plan: "creer" } } } }), 200);
+});
+
+test("au-delà du quota : la vidéo en plus va sur la facture Stripe, jusqu'au plafond choisi", async () => {
+  S = (await call(asOwner, "/api/settings/spaces", { method: "POST", body: JSON.stringify({ name: `En plus ${tag}` }) })).body.space.id;
+  await call(asOwner, `/api/settings/spaces/${S}/members`, { method: "POST", body: JSON.stringify({ email: ADMIN, role: "admin" }) });
+  P = (await call(as(ADMIN), "/api/projects", { method: "POST", body: JSON.stringify({ name: `Marque 2 ${tag}` }) })).body.project.id;
+  assert.equal(await hook({ type: "customer.subscription.updated", data: { object: { id: `sub_${tag}`, customer: `cus2_${tag}`, status: "active", metadata: { space: S, plan: "publier", yearly: "0" } } } }), 200);
+  const b = (await call(as(ADMIN), "/api/space/billing")).body.billing;
+  assert.deepEqual([b.plan, b.overage.possible, b.overage.on], ["publier", true, false]);
+  for (let i = 0; i < 4; i++) assert.equal((await video(as(ADMIN))).status, 201);
+  assert.match((await video(as(ADMIN))).body.error, /permets les vidéos en plus/);
+  const on = await call(as(ADMIN), "/api/space/billing", { method: "PUT", body: JSON.stringify({ on: true, max: 1 }) });
+  assert.deepEqual([on.status, on.body.billing.overage.on, on.body.billing.overage.max], [200, true, 1]);
+  assert.equal((await video(as(ADMIN))).status, 201, "la 5e passe en plus");
+  const item = asked.filter((a) => a.path === "/v1/invoiceitems").at(-1);
+  assert.deepEqual([item.body.customer, item.body.subscription, item.body.amount, item.body.currency], [`cus2_${tag}`, `sub_${tag}`, "200", "chf"]);
+  assert.match((await video(as(ADMIN))).body.error, /Plafond des vidéos en plus atteint : 1 sur 1/);
+  const after = (await call(as(ADMIN), "/api/space/billing")).body.billing;
+  assert.deepEqual([after.used, after.overage.used], [5, 1]);
 });
