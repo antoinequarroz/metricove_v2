@@ -38,7 +38,9 @@ export function useProjectJob(projectId: string | undefined, match: (j: MontageJ
     },
     [refresh],
   );
-  return { job, running: !!job && ACTIVE.has(job.status), worker: data?.worker, refresh, dismiss, loaded: !!data };
+  // The cloud takes these requests when it is there (the Mac is often off): its version and presence are what count.
+  const worker = data?.worker?.cloud?.online ? data.worker.cloud : data?.worker;
+  return { job, running: !!job && ACTIVE.has(job.status), worker, refresh, dismiss, loaded: !!data };
 }
 
 /** Sends the documents, then asks the Mac to read them. Returns the request. */
@@ -164,7 +166,7 @@ export function JobProgress({ job, worker, onCancel }: { job: MontageJob; worker
     <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface-2/60 px-3.5 py-3">
       <div className="flex items-center gap-2 text-[13px]">
         <Loader2 className="size-3.5 shrink-0 animate-spin text-accent" />
-        <span className="min-w-0 flex-1 truncate">{waiting ? (worker?.online ? "Le Mac va s'en occuper…" : "En attente du Mac (il n'est pas connecté)") : (job.step ?? "Claude travaille…")}</span>
+        <span className="min-w-0 flex-1 truncate">{waiting ? (worker?.online ? "Le programme de montage va s'en occuper…" : "En attente du programme de montage (ni le cloud ni le Mac ne sont connectés)") : (job.step ?? "Claude travaille…")}</span>
         <Button size="sm" variant="ghost" onClick={onCancel}>
           Annuler
         </Button>
