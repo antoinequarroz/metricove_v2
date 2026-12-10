@@ -164,6 +164,9 @@ export async function readBrand(api, cfg, job, step) {
         log("site illisible :", e.message);
       }
     }
+    // Documents given but none opened (10.12: a 401 on every download): never guess from the site or the text alone.
+    const given = (b.files || []).length;
+    if (given && !docs.length) throw new Error(`Aucun des ${given > 1 ? `${given} documents` : "documents"} n'a pu être ouvert : rien n'a été lu. Réessaie ; si ça recommence, envoie le document en PDF.`);
     if (!docs.length && !site && !b.text) throw new Error((b.files || []).length ? "Aucun document lisible : enregistre-le en PDF ou en .docx et réessaie." : "Aucun document lisible.");
 
     const sources = `${docs.length ? `DOCUMENTS (lis chacun avec l'outil Read avant de répondre) :\n${docList(docs)}\n` : ""}${b.text ? `\nTEXTE COLLÉ PAR ANTOINE :\n<texte>\n${b.text}\n</texte>\n` : ""}${site ? `\nCE QUE LE WORKER A LU SUR LE SITE :\n<site>\n${site.digest}\n</site>\n` : ""}
