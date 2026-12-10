@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { NetworkBadge } from "@/lib/networks";
+import { type Plan, type SpaceBilling, STATUS_LABEL, yearlyChf } from "@/lib/plans";
 import { applyTheme, readTheme, type Theme } from "@/lib/theme";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -87,6 +88,11 @@ function ClientSettings() {
               </div>
             </Section>
           </Group>
+          {space.role === "admin" && (
+            <Group id="abonnement" title="Abonnement">
+              <ClientBilling />
+            </Group>
+          )}
           {space.role === "admin" && (
             <Group id="membres" title="Membres">
               <ClientMembers />
@@ -234,6 +240,132 @@ function ClientCosts() {
         )}
       </div>
     </Section>
+  );
+}
+
+/** La formule de l'espace client et son paiement par Stripe (METRI-81). */
+function ClientBilling() {
+  const [data, setData] = useState<{ billing: SpaceBilling; plans: Plan[] } | null>(null);
+  const [yearly, setYearly] = useState(false);
+  const [busy, setBusy] = useState("");
+  useEffect(() => {
+    fetch("/api/space/billing")
+      .then((r) => r.json())
+      .then((b) => {
+        setData(b);
+        if (b.billing?.yearly) setYearly(true);
+      })
+      .catch(() => {});
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("paiement") === "ok") {
+      toast.success("Paiement reçu", { description: "Ta formule s'active dans quelques secondes." });
+      url.searchParams.delete("paiement");
+      window.history.replaceState(null, "", url.toString());
+    }
+  }, []);
+  const go = async (what: string, body: Record<string, unknown>) => {
+    setBusy(what);
+    try {
+      const r = await fetch("/api/space/billing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(b.error ?? `Erreur ${r.status}`);
+      if (b.url) return window.location.assign(b.url);
+      setData((d) => (d ? { ...d, billing: b.billing } : d));
+      toast.success("Formule changée", { description: "La différence est calculée au prorata sur ta prochaine facture." });
+    } catch (e) {
+      toast.error("Pas fait", { description: (e as Error).message });
+    } finally {
+      setBusy("");
+    }
+  };
+  if (!data?.billing) return <Section title="Ta formule"><p className="p-4 text-[13px] text-ink-3">Lecture…</p></Section>;
+  const { billing, plans } = data;
+  const current = plans.find((p) => p.id === billing.plan);
+  const units = (n: number) => n.toLocaleString("fr-CH", { maximumFractionDigits: 1 });
+  const ratio = billing.quota ? Math.min(1, billing.used / billing.quota) : 0;
+  const paying = !!billing.plan && !billing.byOwner && billing.status !== "canceled";
+  return (
+    <>
+      <Section title="Ta formule" hint="Un reel compte pour une vidéo, une face cam pour une demi. Les carrousels, les textes et les publications ne comptent pas.">
+        <div className="flex flex-col gap-2 p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="min-w-0 flex-1 text-[14px]">
+              {current ? (
+                <>
+                  <span className="font-display text-[22px]">{current.name}</span>
+                  <span className="text-ink-3">
+                    {" "}
+                    · {STATUS_LABEL[billing.status ?? "active"]}
+                    {billing.periodEnd && billing.status !== "canceled" ? ` · renouvelée le ${new Date(billing.periodEnd).toLocaleDateString("fr-CH")}` : ""}
+                  </span>
+                </>
+              ) : (
+                <span className="text-ink-2">Pas encore de formule.</span>
+              )}
+            </p>
+            {billing.portal && (
+              <Button type="button" variant="ghost" size="sm" disabled={!!busy} onClick={() => go("portal", { portal: true })}>
+                Factures et carte
+              </Button>
+            )}
+          </div>
+          <p className="text-[13px] text-ink-2">
+            Vidéos ce mois : <span className="font-medium tabular-nums">{units(billing.used)}</span>
+            {billing.quota ? ` sur ${billing.quota}` : ""}
+          </p>
+          {billing.quota ? (
+            <div className="h-1.5 overflow-hidden rounded-full bg-ink/[0.07]">
+              <div className={cn("h-full rounded-full", ratio >= 1 ? "bg-danger" : ratio > 0.8 ? "bg-warn" : "bg-accent")} style={{ width: `${ratio * 100}%` }} />
+            </div>
+          ) : null}
+          {billing.status === "past_due" && <p className="text-[12.5px] text-danger">Le dernier paiement n&apos;est pas passé : mets ta carte à jour avec « Factures et carte ».</p>}
+        </div>
+      </Section>
+      <Section
+        title="Formules"
+        delay={40}
+        hint={billing.stripe ? "Paiement par carte avec Stripe. Tu changes ou résilies quand tu veux." : "Le paiement en ligne n'est pas encore ouvert : écris à Metricove pour choisir une formule."}
+      >
+        <div className="flex flex-col gap-3 p-4">
+          <div className="flex items-center gap-1 self-start rounded-lg border border-line p-0.5 text-[13px]" role="group" aria-label="Période de paiement">
+            {[false, true].map((y) => (
+              <button
+                key={String(y)}
+                type="button"
+                aria-pressed={yearly === y}
+                onClick={() => setYearly(y)}
+                className={cn("rounded-md px-3 py-1 transition-colors", yearly === y ? "bg-ink text-surface" : "text-ink-3 hover:text-ink")}
+              >
+                {y ? "À l'année · 2 mois offerts" : "Au mois"}
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-3 gap-3 max-md:grid-cols-1">
+            {plans.map((p) => {
+              const mine = p.id === billing.plan && billing.status !== "canceled" && (!paying || !!billing.yearly === yearly);
+              return (
+                <div key={p.id} className={cn("flex flex-col gap-2 rounded-xl border p-3.5", mine ? "border-accent/60 bg-accent/[0.05]" : "border-line")}>
+                  <p className="text-[14px] font-medium">{p.name}</p>
+                  <p>
+                    <span className="font-display text-[24px] tabular-nums">{yearly ? yearlyChf(p) : p.chf} CHF</span>
+                    <span className="text-[12.5px] text-ink-3"> / {yearly ? "an" : "mois"}</span>
+                  </p>
+                  <ul className="flex flex-col gap-1 text-[12.5px] text-ink-2">
+                    <li>{p.videos} vidéos par mois</li>
+                    <li>{p.brands === 1 ? "1 marque" : `Jusqu'à ${p.brands} marques`}</li>
+                    <li>{p.seats === null ? "Personnes illimitées" : p.seats === 1 ? "1 personne" : `${p.seats} personnes`}</li>
+                  </ul>
+                  <p className="flex-1 text-[12px] text-ink-3">{p.pitch}</p>
+                  <Button type="button" size="sm" variant={mine ? "ghost" : "primary"} disabled={mine || !billing.stripe || !!busy} onClick={() => go(p.id, { plan: p.id, yearly })}>
+                    {busy === p.id ? "Un instant…" : mine ? "Ta formule" : paying ? "Passer à celle-ci" : "Choisir"}
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </Section>
+    </>
   );
 }
 

@@ -157,6 +157,24 @@ Ce qui se passe ensuite :
 - Le bucket doit accepter les envois du worker : rien à régler de plus chez Infomaniak, Exoscale ou R2 (pas de CORS, ce n'est pas le navigateur qui envoie).
 - Ne retire pas les variables S3_* une fois des fichiers envoyés : le serveur ne saurait plus les lire.
 
+## Paiement des clients par Stripe (facultatif, METRI-81)
+
+Sans Stripe, tu poses la formule de chaque client à la main dans Réglages → Clients (offerte ou réglée à part), et le paiement en ligne reste fermé.
+
+Pour l'ouvrir, ajoute dans le `.env` du site :
+
+```
+STRIPE_SECRET_KEY=sk_live_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+```
+
+Puis, dans le tableau de bord Stripe :
+
+1. Développeurs → Webhooks → Ajouter un endpoint : `https://metricove.postmelo.ch/api/billing/webhook`, avec les événements `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` et `invoice.payment_failed`. Le secret de signature (`whsec_...`) va dans `STRIPE_WEBHOOK_SECRET`.
+2. Paramètres → Portail client : active-le (factures, moyen de paiement, résiliation).
+
+Essaie d'abord avec les clés de test (`sk_test_...`) et la carte 4242 4242 4242 4242. Les produits « Metricove Publier / Créer / Studio » sont créés tout seuls au premier paiement.
+
 ## Machines de rendu (METRI-69)
 
 Chaque machine qui fait les vidéos (le worker cloud du VPS, un Mac) a son propre jeton, créé dans **Réglages → IA et vidéos → Machines de rendu**. Il commence par `mcw_`, n'ouvre que les routes du travail des vidéos (jamais les réglages, les posts ni les comptes) et se révoque d'un clic. Metricove n'en garde qu'une empreinte (`DATA_DIR/worker-tokens.json`).

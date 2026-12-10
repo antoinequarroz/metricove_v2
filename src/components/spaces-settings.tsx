@@ -3,6 +3,7 @@
 import { ArrowRightLeft, ExternalLink, Loader2, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { PLANS, PLAN_IDS, type SpaceBilling, STATUS_LABEL } from "@/lib/plans";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui";
 
@@ -18,12 +19,15 @@ type Space = {
   rules: Rules;
   deletionAsked?: string;
   spend: { chf: number; budget?: number };
+  billing?: SpaceBilling;
   projects: { id: string; name: string; hue: number }[];
   accounts: number;
   posts: number;
   media: number;
 };
 type Moved = { accounts: number; posts: number; media: number; keptPosts: number };
+
+const fmtUnits = (n: number) => n.toLocaleString("fr-CH", { maximumFractionDigits: 1 });
 
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
@@ -150,6 +154,8 @@ function SpaceRow({ space, spaces, onChanged }: { space: Space; spaces: Space[];
     run("rename", async () => json(await send(`/api/settings/spaces/${space.id}`, "PATCH", { name: renaming })), "Renommé").then((ok) => ok && setRenaming(null));
   const saveBudget = () =>
     run("budget", async () => json(await send(`/api/settings/spaces/${space.id}`, "PATCH", { budget: budget.trim() || null })), budget.trim() ? "Budget enregistré" : "Budget retiré");
+  const setPlan = (plan: string) =>
+    run("plan", async () => json(await send(`/api/settings/spaces/${space.id}`, "PATCH", { plan: plan || null })), plan ? `Formule ${PLANS[plan as keyof typeof PLANS].name} offerte` : "Formule retirée");
   const purge = () =>
     purging !== null &&
     run("purge", async () => {
@@ -286,6 +292,41 @@ function SpaceRow({ space, spaces, onChanged }: { space: Space; spaces: Space[];
               saveRules={async (r) => json(await send(`/api/settings/spaces/${space.id}`, "PATCH", r))}
               onChanged={onChanged}
             />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <p className="text-[12.5px] font-medium text-ink-2">Formule</p>
+            {space.billing?.plan && !space.billing.byOwner ? (
+              <p className="text-[13px]">
+                {PLANS[space.billing.plan].name} · {STATUS_LABEL[space.billing.status ?? "active"]}
+                {space.billing.yearly ? " · à l'année" : ""} · payée par Stripe
+                <span className="text-ink-3"> · vidéos ce mois : {fmtUnits(space.billing.used)} sur {space.billing.quota}</span>
+              </p>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  className="h-9 rounded-lg border border-line-strong bg-surface px-2.5 text-[13.5px] outline-none focus:border-accent/60"
+                  value={space.billing?.plan ?? ""}
+                  disabled={busy === "plan"}
+                  onChange={(e) => void setPlan(e.target.value)}
+                  aria-label={`Formule de ${space.name}`}
+                >
+                  <option value="">Aucune (pas de quota)</option>
+                  {PLAN_IDS.map((id) => (
+                    <option key={id} value={id}>
+                      {PLANS[id].name} offerte · {PLANS[id].videos} vidéos
+                    </option>
+                  ))}
+                </select>
+                <span className="text-[13px] text-ink-3">
+                  vidéos ce mois : {fmtUnits(space.billing?.used ?? 0)}
+                  {space.billing?.quota ? ` sur ${space.billing.quota}` : ""}
+                </span>
+              </div>
+            )}
+            <p className="text-[12px] text-ink-3">
+              {space.billing?.plan && !space.billing.byOwner ? "Le client change ou résilie lui-même dans Réglages → Abonnement." : "Le client peut aussi payer lui-même par carte dans Réglages → Abonnement, quand Stripe est configuré."}
+            </p>
           </div>
 
           <div className="flex flex-col gap-1.5">

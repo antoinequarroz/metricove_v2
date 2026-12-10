@@ -12,6 +12,7 @@ import { atLeast } from "@/lib/worker-version";
 import { cleanMonthPlan, MAX_MONTH_ASK, MAX_SOURCE_TEXT, MAX_SOURCES, MONTH_WORKER, PLAN_DAYS, type PlanFormat, type SourceFile } from "@/lib/strategy";
 import { sourceFile } from "@/server/sources";
 import { listNotes } from "@/server/review-notes";
+import { videoQuotaBlock } from "@/server/billing";
 import { budgetBlock } from "@/server/costs";
 import { planChanges } from "@/server/learnings";
 import { isMonth, networkActivity, nextMonth, projectNetworks, thisMonth } from "@/server/month-plan";
@@ -27,7 +28,8 @@ const styleOf = (projectId: string | undefined, raw: unknown) => {
 
 /** Saves a new job, unless the budget of its project for the month is spent (METRI-79): then nothing is asked of Claude. */
 function created(job: MontageJob) {
-  const blocked = budgetBlock(job.projectId);
+  // The videos of the client's plan (METRI-81): a reel counts 1, a face cam ½.
+  const blocked = videoQuotaBlock(job.kind, job.projectId) ?? budgetBlock(job.projectId);
   if (blocked) return NextResponse.json({ error: blocked, budget: true }, { status: 402 });
   return NextResponse.json({ job: saveJob(job, null) }, { status: 201 });
 }

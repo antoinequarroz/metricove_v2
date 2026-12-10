@@ -1,5 +1,7 @@
 import "server-only";
 import { addMember, getSetting, listMembers, listSpaces, memberOf, removeMember, setMemberRole, setSetting, type SpaceMember } from "./db";
+import { PLANS } from "@/lib/plans";
+import { planOf } from "./billing";
 import { appUrl, mailLayout, mailReady, mailSettings, sendMail } from "./mailer";
 import { asRole, isRole, ROLE_LABELS, type Role } from "./roles";
 import { MAIN_SPACE } from "./space";
@@ -48,6 +50,11 @@ export async function invite(space: string, b: Record<string, unknown>, by: { na
   const known = memberOf(email);
   if (known && known.spaceId !== space && !by.owner) return "Cette personne fait déjà partie d'un autre espace";
   if (known?.spaceId === space && memberState(known) === "active") return "Cette personne est déjà membre";
+  // The people of the client's plan (METRI-81); Antoine may go beyond (he decides the exceptions).
+  const plan = planOf(space);
+  const seats = plan ? PLANS[plan].seats : null;
+  if (!by.owner && seats !== null && known?.spaceId !== space && spaceMembers(space).filter((m) => m.state !== "expired").length >= seats)
+    return `La formule ${PLANS[plan!].name} compte ${seats === 1 ? "1 personne" : `${seats} personnes`} : passe à une formule plus grande dans Réglages → Abonnement pour inviter quelqu'un de plus`;
   const name = typeof b.name === "string" && b.name.trim() ? b.name.trim().slice(0, 80) : undefined;
   addMember(email, space, name, role, { until: new Date(Date.now() + INVITE_DAYS * 86_400_000).toISOString(), by: by.name });
   const link = `${appUrl()}/login?invitation=${encodeURIComponent(email)}`;
