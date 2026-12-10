@@ -72,6 +72,23 @@ export type MediaSource = "claude-code" | "upload" | "hermes";
 export type MediaKind = "video" | "image";
 
 /**
+ * The design a photo, a video or a post was made with (proposals 1 and 3 of the workflow review, 10.12.2026): the
+ * style of the project, the engine that made it and, when known, the kind of hook. Kept on the media when it is made,
+ * passed on to the post, so that the statistics can say which design works (« Par design » in the weekly report).
+ */
+export type PostDesign = {
+  /** Name shown in the statistics: the style's name in Metricove ("Carnet de lecture") or a design an agent names. */
+  style: string;
+  /** Id of the project's style, when the design is a Metricove style ("default" for the main one). */
+  styleId?: string;
+  projectId?: string;
+  /** What made it: facecam, signature, plateau, anime, carrousel, photo, or a name an agent gives (autopilote-v1…). */
+  engine?: string;
+  /** Kind of hook, when known (question, liste, histoire…). */
+  hook?: string;
+};
+
+/**
  * Where a post goes on Instagram and Facebook: the feed (a Reel for a video, a photo post
  * for a photo) or a story (gone after 24 hours). The other networks only have the feed.
  */
@@ -98,6 +115,8 @@ export type Media = {
   url?: string;
   /** Feed cover image (thumbnail shown on the profile grid), when there is one. */
   cover?: string;
+  /** The design it was made with, when Metricove or an agent knows it. */
+  design?: PostDesign;
 };
 
 /** Result of publishing a post on one account. */
@@ -129,6 +148,8 @@ export type Post = {
   origin: "manual" | "claude-code" | "hermes";
   /** Who prepared it, in words ("Autopilote LivreMatch", "Stratégie"…), when an agent did. */
   preparedBy?: string;
+  /** The design of its media (or the one an agent named), for the statistics by design. */
+  design?: PostDesign;
   /** When the post was first saved. Absent on posts older than this field. */
   createdAt?: string;
   /** Requests and earlier captions of a post that waited for validation. */

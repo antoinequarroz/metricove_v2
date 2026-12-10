@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { designForPost } from "@/lib/design";
 import { CAROUSEL_MAX, postProblems } from "@/lib/formats";
 import { getMedia, getPost, listAccounts, savePost } from "@/server/db";
 import { tick } from "@/server/scheduler";
@@ -76,6 +77,8 @@ export async function POST(req: Request) {
     status,
     origin,
     preparedBy,
+    // The design of its media (or the one a script names), for the statistics by design.
+    design: designForPost((body as { design?: unknown }).design, existing, mediaId, getMedia),
     createdAt: existing?.createdAt,
     // The requests and earlier captions stay with the post, whatever the editor sends.
     review: existing?.review,

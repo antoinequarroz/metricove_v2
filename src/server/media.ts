@@ -3,6 +3,7 @@ import { addDays, setHours, startOfDay } from "date-fns";
 import fs from "node:fs";
 import path from "node:path";
 import { postProblems } from "@/lib/formats";
+import { cleanDesign } from "@/lib/design";
 import type { Media, MediaSource, Network, Post, PostFormat, YouTubeOptions } from "@/lib/types";
 import { DATA_DIR, insertMedia, listAccounts, savePost } from "./db";
 import { IMAGE_EXT, probeImage } from "./image";
@@ -45,6 +46,11 @@ export type VideoMeta = {
   preparedBy?: string;
   youtube?: Partial<YouTubeOptions>;
   source?: MediaSource;
+  /**
+   * The design it was made with: `{ style, engine?, hook?, styleId?, projectId? }`. Kept on the media and on its post,
+   * so the weekly report can compare designs (an agent testing two designs names each one here).
+   */
+  design?: unknown;
 };
 
 const mediaDir = () => path.join(DATA_DIR, "media");
@@ -94,6 +100,7 @@ export function ingestImage(file: string, originalName: string, meta: VideoMeta 
     createdAt: new Date().toISOString(),
     hues: [hue, (hue + 70) % 360],
     url: `/api/media/${id}/file`,
+    design: cleanDesign(meta.design),
   };
   insertMedia({ ...media, file: stored });
 
@@ -137,6 +144,7 @@ function addVideo(id: string, stored: string, info: VideoInfo | null, originalNa
     createdAt: new Date().toISOString(),
     hues: [hue, (hue + 70) % 360],
     url: `/api/media/${id}/file`,
+    design: cleanDesign(meta.design),
   };
   insertMedia({ ...media, file: stored });
 
@@ -178,6 +186,7 @@ function createPost(media: Media, meta: VideoMeta): Post {
     status: scheduled ? "scheduled" : "review",
     origin: media.source === "hermes" ? "hermes" : "claude-code",
     preparedBy: typeof meta.preparedBy === "string" && meta.preparedBy.trim() ? meta.preparedBy.trim().slice(0, 80) : undefined,
+    design: media.design,
     youtube: meta.youtube && media.kind === "video"
       ? {
           title: (meta.youtube.title || media.title).slice(0, 100),

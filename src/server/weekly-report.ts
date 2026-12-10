@@ -1,4 +1,5 @@
 import "server-only";
+import { designLabel } from "@/lib/design";
 import { NETWORK_ORDER, NETWORKS } from "@/lib/networks";
 import type { Network, Post, PostStat } from "@/lib/types";
 import { getMedia, getSetting, listAccounts, listFollowerHistory, listPostStats, listPosts, listProjects, setSetting } from "./db";
@@ -13,6 +14,8 @@ const TREND_WEEKS = 4;
 export type ReportNetwork = { network: Network; label: string; posts: number; views?: number; interactions: number; followers?: number };
 export type ReportPost = { caption: string; network: Network; url?: string; views?: number; interactions: number; publishedAt: string; format?: string };
 export type ReportPick = { label: string; posts: number; avg: number; ratio?: number; than?: string };
+/** One design over the trend weeks: its posts (one per network), average views and interactions per post. */
+export type ReportDesign = { label: string; posts: number; views?: number; interactions: number };
 
 export type WeeklyReport = {
   /** Monday of the week, Zurich (YYYY-MM-DD). */
@@ -30,6 +33,10 @@ export type WeeklyReport = {
   top: ReportPost[];
   format?: ReportPick;
   slot?: ReportPick;
+  /** Designs compared over the trend weeks, best first (posts that kept their design only). */
+  designs: ReportDesign[];
+  /** The design that does best, with at least 3 posts, against the next one. */
+  design?: ReportPick;
   subjects: string[];
   advice: string[];
   /** Posts waiting for Antoine's green light right now. */
@@ -92,6 +99,11 @@ function formatOf(stat: PostStat, byExternal: Map<string, Post>): string | undef
   }
   if (stat.network === "tiktok" || stat.network === "youtube") return "Vidéo";
   return undefined;
+}
+
+/** The design a published post was made with, as Metricove kept it on the post (« Carnet de lecture · Reel Signature »). */
+function designOf(stat: PostStat, byExternal: Map<string, Post>): string | undefined {
+  return designLabel(byExternal.get(`${stat.accountId}:${stat.externalId}`)?.design);
 }
 
 /** Best group by average interactions per post, with at least `min` posts, and how it compares to the next one. */
@@ -165,6 +177,26 @@ export function buildWeeklyReport(now = new Date(), weeksBack = 1, projectId?: s
   const format = pick(byFormat, 2);
   const slot = pick(bySlot, 2);
 
+  // Designs: interactions decide, as for the format; views are shown beside them (TikTok shows every video to a first
+  // circle, so views alone say little).
+  const byDesign = new Map<string, PostStat[]>();
+  for (const p of trend) {
+    const d = designOf(p, byExternal);
+    if (d) byDesign.set(d, [...(byDesign.get(d) ?? []), p]);
+  }
+  const designs: ReportDesign[] = [...byDesign]
+    .map(([label, ps]) => {
+      const views = ps.filter((p) => p.views !== undefined);
+      return {
+        label,
+        posts: ps.length,
+        views: views.length ? Math.round(views.reduce((t, p) => t + (p.views ?? 0), 0) / views.length) : undefined,
+        interactions: Math.round((ps.reduce((t, p) => t + interactionsOf(p), 0) / ps.length) * 10) / 10,
+      };
+    })
+    .sort((a, b) => b.interactions - a.interactions || (b.views ?? 0) - (a.views ?? 0));
+  const design = pick(new Map([...byDesign].map(([k, ps]) => [k, ps.map(interactionsOf)])), 3);
+
   // Subjects: words and hashtags found in at least two posts, ranked by the interactions of those posts against the average.
   const avgAll = trend.length ? trend.reduce((t, p) => t + interactionsOf(p), 0) / trend.length : 0;
   const byWord = new Map<string, number[]>();
@@ -191,6 +223,8 @@ export function buildWeeklyReport(now = new Date(), weeksBack = 1, projectId?: s
   const advice: string[] = [];
   if (format?.ratio && format.ratio >= 1.3 && format.than)
     advice.push(`Fais plus de ${format.label.toLowerCase()}s : sur ${TREND_WEEKS} semaines, ils font ${format.ratio.toFixed(1).replace(".", ",")} fois plus d'interactions que les ${format.than.toLowerCase()}s.`);
+  if (design?.ratio && design.ratio >= 1.3 && design.than)
+    advice.push(`Le design « ${design.label} » fait ${design.ratio.toFixed(1).replace(".", ",")} fois plus d'interactions que « ${design.than} » : garde-le pour les prochains posts.`);
   if (slot?.ratio && slot.ratio >= 1.3) advice.push(`Programme plutôt ${slot.label} : c'est là que tes posts réagissent le mieux.`);
   const silent = networks.filter((n) => !n.posts && before.posts);
   if (silent.length) advice.push(`Rien de publié sur ${silent.map((n) => n.label).join(", ")} cette semaine : prévois au moins deux posts.`);
@@ -215,6 +249,8 @@ export function buildWeeklyReport(now = new Date(), weeksBack = 1, projectId?: s
     top,
     format,
     slot,
+    designs,
+    design,
     subjects,
     advice: [...new Set(advice)].slice(0, 3),
     toReview,
@@ -247,6 +283,7 @@ export function weeklyMail(r: WeeklyReport) {
   const learnt = [
     ...(r.format ? [`Meilleur format : ${r.format.label.toLowerCase()}.`] : []),
     ...(r.slot ? [`Meilleur moment : ${r.slot.label}.`] : []),
+    ...(r.design ? [`Meilleur design : ${r.design.label}.`] : []),
     ...(r.subjects.length ? [`Sujets qui marchent : ${r.subjects.join(", ")}.`] : []),
   ];
   if (learnt.length) blocks.push({ heading: `Ce qui marche (${TREND_WEEKS} semaines)`, lines: learnt });

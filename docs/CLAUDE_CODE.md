@@ -65,6 +65,7 @@ rsync -av out/teaser.json out/teaser.mp4 antoine-vps:/home/antoine/metricove-inb
 | `scheduledAt` | Date ISO. Avec des comptes, le post est **programmé**. Sans date, il est créé en **brouillon** pour demain à 18h |
 | `status` | `draft` pour que le post attende la validation d'Antoine (page « À valider »), même avec une date |
 | `preparedBy` | Qui a préparé le post, en clair (« Autopilote LivreMatch »), affiché dans « À valider » |
+| `design` | Le design de la vidéo : `{ "style": "Signature", "engine": "signature", "hook": "question" }` (`style` obligatoire, 60 caractères ; `engine` et `hook` libres). Gardé sur le média et le post : le rapport de la semaine compare les designs (« Par design »). Un agent qui teste deux designs donne à chacun son nom ici |
 | `format` | `"story"` pour une story Instagram ou Facebook (photo, ou vidéo de 60 secondes au plus). Absent : publication dans le fil (Reel pour une vidéo, post photo pour une photo) |
 | `youtube` | `{ "title": "...", "format": "video" \| "short", "privacy": "public" \| "unlisted" \| "private" }` |
 

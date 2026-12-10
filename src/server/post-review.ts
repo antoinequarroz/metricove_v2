@@ -3,14 +3,15 @@ import fs from "node:fs";
 import { postChecks } from "@/lib/checks";
 import { REEL_VIDEO, VIDEO_WORKER, type MontageJob } from "@/lib/montage";
 import { NETWORK_ORDER } from "@/lib/networks";
-import { noteLines } from "@/lib/profiles";
+import { DEFAULT_STYLE, noteLines } from "@/lib/profiles";
 import type { Network, Post, PostReview, PostVersion, RemakeKind } from "@/lib/types";
 import { getMedia, getMediaRow, getPost, listAccounts, listProjects, savePost } from "./db";
+import { jobDesign } from "./design";
 import { ingestVideo } from "./media";
 import { localMediaPath } from "./media-store";
 import { isStored } from "./object-store";
 import { dropPreviews, previewPath, release, saveJob } from "./montage";
-import { profileOf, saveProfile, voiceOf } from "./profiles";
+import { profileOf, saveProfile, styleIdOf, voiceOf } from "./profiles";
 import { tick } from "./scheduler";
 import { budgetBlock } from "./costs";
 
@@ -196,7 +197,7 @@ const MAX_VERSIONS = 10;
  * attaches them (attachRemake). A reel: the Mac makes a video reel; its first video replaces the post's media
  * (applyReelRemake). The post stays in « À valider » and its old version stays in the history.
  */
-export function remakePost(post: Post, raw: unknown): Post | string {
+export function remakePost(post: Post, raw: unknown, rawStyle?: unknown): Post | string {
   if (post.status !== "review" && post.status !== "draft") return "Ce post n'attend pas de validation.";
   const kind = (["carousel", "photo", "reel"] as const).find((k) => k === raw);
   if (!kind) return "Format inconnu";
@@ -211,13 +212,25 @@ export function remakePost(post: Post, raw: unknown): Post | string {
   const project = projectOf(post);
   const blocked = budgetBlock(project?.id);
   if (blocked) return blocked;
+  // The style asked for, else the one the post was made with (same project), else the project's main style.
+  const styleId = project ? styleIdOf(project.id, rawStyle ?? (post.design?.projectId === project.id ? post.design.styleId : undefined)) : undefined;
   const now = new Date().toISOString();
-  const base = { id: crypto.randomUUID(), projectId: project?.id, status: "queued" as const, forPost: post.id, rushIds: [], versions: [], createdAt: now, updatedAt: now };
+  const base = {
+    id: crypto.randomUUID(),
+    projectId: project?.id,
+    ...(styleId && styleId !== DEFAULT_STYLE ? { styleId } : {}),
+    status: "queued" as const,
+    forPost: post.id,
+    rushIds: [],
+    versions: [],
+    createdAt: now,
+    updatedAt: now,
+  };
   let job: MontageJob;
   if (kind === "reel") {
     if (!project) return "Le post n'appartient à aucun projet : refais-le depuis le Studio.";
     // The logo stays out of the job (the Mac gets it when it takes the job), as in the Studio.
-    const { logo: _logo, ...stored } = profileOf(project).look;
+    const { logo: _logo, ...stored } = profileOf(project, styleId).look;
     void _logo;
     job = {
       ...base,
@@ -242,7 +255,7 @@ export function remakePost(post: Post, raw: unknown): Post | string {
       ...base,
       kind: "post",
       title: `Post : ${subject.split("\n")[0] ?? subject}`.slice(0, 120),
-      voice: voiceOf(project?.id),
+      voice: voiceOf(project?.id, styleId),
       action: "post",
       brief: { format: "4:5" },
       post: {
@@ -293,7 +306,7 @@ export function applyReelRemake(job: MontageJob, n: number): boolean {
   if (!post?.review?.remake) return false;
   const file = previewPath(job.id, n);
   if (!fs.existsSync(file)) return false;
-  const { media } = ingestVideo(file, "reel.mp4", { title: job.title.replace(/^Reel animé : /, ""), source: "claude-code" });
+  const { media } = ingestVideo(file, "reel.mp4", { title: job.title.replace(/^Reel animé : /, ""), source: "claude-code", design: jobDesign(job, n) });
   job.approved = n;
   job.mediaId = media.id;
   dropPreviews(job.id);
@@ -311,6 +324,7 @@ export function applyReelRemake(job: MontageJob, n: number): boolean {
     mediaId: media.id,
     mediaIds: undefined,
     format: undefined,
+    design: media.design,
     youtube: post.youtube ? { ...post.youtube, format: media.duration <= 180 ? "short" : "video" } : post.youtube,
     review: { ...review, versions: [...review.versions, versionOf(post, "reel")].slice(-MAX_VERSIONS), remake: undefined },
   });
@@ -334,6 +348,8 @@ export function attachRemake(post: Post, job: MontageJob | undefined, raw: unkno
     mediaId: ids[0],
     mediaIds: ids.length > 1 ? ids : undefined,
     format: "feed",
+    // The slides were drawn in the style the remake was asked with.
+    design: jobDesign(job),
     youtube: undefined,
     review: { ...post.review!, versions: [...post.review!.versions, versionOf(post, r.kind)].slice(-MAX_VERSIONS), remake: undefined },
   };
