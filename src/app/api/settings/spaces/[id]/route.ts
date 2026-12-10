@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { listSpaces } from "@/server/db";
+import { setSpaceBudget } from "@/server/costs";
 import { purgeSpace } from "@/server/space-data";
 import { saveSpaceRules } from "@/server/space-team";
 import { dropSpace, editSpace } from "@/server/spaces-admin";
@@ -10,6 +11,12 @@ type Ctx = { params: Promise<{ id: string }> };
 export async function PATCH(req: Request, { params }: Ctx) {
   const id = (await params).id;
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  // The monthly budget of the space: { budget } in francs, null or 0 for none.
+  if (b.name === undefined && "budget" in b) {
+    if (!listSpaces().some((s) => s.id === id) || id === "main") return NextResponse.json({ error: "Espace introuvable" }, { status: 404 });
+    setSpaceBudget(id, b.budget);
+    return NextResponse.json({ ok: true });
+  }
   if (b.name === undefined && typeof b.creatorsPublish === "boolean") {
     if (!listSpaces().some((s) => s.id === id)) return NextResponse.json({ error: "Espace introuvable" }, { status: 404 });
     return NextResponse.json({ rules: saveSpaceRules(id, b) });

@@ -36,7 +36,8 @@ const selectClass = "h-9 max-w-full rounded-lg border border-line-strong bg-surf
  * connections and attach its accounts to a project. The token is checked with treg, stored encrypted, never shown again.
  * The teams of the .env (TREG_TOKENS) are listed too, read-only.
  */
-export function TregSection({ delay = 0 }: { delay?: number }) {
+/** `api`: Antoine's teams (/api/settings/treg) or those of the client space shown (/api/space/treg). */
+export function TregSection({ delay = 0, api = "/api/settings/treg" }: { delay?: number; api?: string }) {
   const [teams, setTeams] = useState<Team[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState("");
@@ -47,7 +48,7 @@ export function TregSection({ delay = 0 }: { delay?: number }) {
     setLoading(true);
     setFailed("");
     try {
-      setTeams((await json<{ teams: Team[] }>(await fetch("/api/settings/treg", { cache: "no-store" }))).teams);
+      setTeams((await json<{ teams: Team[] }>(await fetch(api, { cache: "no-store" }))).teams);
     } catch (e) {
       setFailed((e as Error).message);
     } finally {
@@ -61,7 +62,7 @@ export function TregSection({ delay = 0 }: { delay?: number }) {
   const setProject = async (label: string, projectId: string) => {
     try {
       const r = await json<{ teams: Team[] }>(
-        await fetch(`/api/settings/treg/${encodeURIComponent(label)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projectId: projectId || null }) }),
+        await fetch(`${api}/${encodeURIComponent(label)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projectId: projectId || null }) }),
       );
       setTeams(r.teams);
       // The project's accounts changed on the server: the rest of the app reads them again.
@@ -77,7 +78,7 @@ export function TregSection({ delay = 0 }: { delay?: number }) {
   const remove = async (t: Team) => {
     if (!window.confirm(`Retirer l'équipe treg « ${t.label} » ? Metricove ne publiera plus avec elle. Ses comptes restent, marqués déconnectés à la prochaine synchronisation.`)) return;
     try {
-      setTeams((await json<{ teams: Team[] }>(await fetch(`/api/settings/treg/${encodeURIComponent(t.label)}`, { method: "DELETE" }))).teams);
+      setTeams((await json<{ teams: Team[] }>(await fetch(`${api}/${encodeURIComponent(t.label)}`, { method: "DELETE" }))).teams);
       toast.success(`Équipe « ${t.label} » retirée`);
     } catch (e) {
       toast.error("Non retirée", { description: (e as Error).message });
@@ -155,13 +156,13 @@ export function TregSection({ delay = 0 }: { delay?: number }) {
             </label>
           </div>
         ))}
-        <AddTeam onAdded={setTeams} existing={teams?.filter((t) => t.source === "app").map((t) => t.label) ?? []} />
+        <AddTeam api={api} onAdded={setTeams} existing={teams?.filter((t) => t.source === "app").map((t) => t.label) ?? []} />
       </div>
     </section>
   );
 }
 
-function AddTeam({ onAdded, existing }: { onAdded: (t: Team[]) => void; existing: string[] }) {
+function AddTeam({ api, onAdded, existing }: { api: string; onAdded: (t: Team[]) => void; existing: string[] }) {
   const [label, setLabel] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -171,7 +172,7 @@ function AddTeam({ onAdded, existing }: { onAdded: (t: Team[]) => void; existing
     e.preventDefault();
     setBusy(true);
     try {
-      const r = await json<{ teams: Team[] }>(await fetch("/api/settings/treg", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label: clean, token }) }));
+      const r = await json<{ teams: Team[] }>(await fetch(api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label: clean, token }) }));
       setToken("");
       setLabel("");
       onAdded(r.teams);

@@ -129,9 +129,21 @@ export async function purgeSpace(space: string, confirm: unknown): Promise<Purge
     for (const t of ["posts", "media", "accounts", "projects", "mcp_tokens"]) conn.prepare(`delete from ${t} where space_id = ?`).run(space);
     conn.prepare("delete from uploads where space_id = ?").run(space);
     for (const p of projects) conn.prepare("delete from settings where key = ?").run(`month-plan:${p}`);
-    for (const k of [`space-rules:${space}`, `onboarding:${space}`, `alerts:digest:${space}`, requestKey(space)]) conn.prepare("delete from settings where key = ?").run(k);
+    for (const k of [`space-rules:${space}`, `onboarding:${space}`, `alerts:digest:${space}`, `space-audio-keys:${space}`, `space-budget:${space}`, requestKey(space)])
+      conn.prepare("delete from settings where key = ?").run(k);
     conn.prepare("delete from spaces where id = ?").run(space);
   })();
+  // Its treg teams (tokens included), their Facebook choice and their project.
+  const teams = getSetting<Record<string, { label: string }[]>>("tregTeams");
+  if (teams?.[space]) {
+    for (const t of teams[space]) setSetting(`treg.facebook.${t.label}`, null);
+    const links = getSetting<Record<string, string>>("tregTeamProjects") ?? {};
+    const keep = Object.fromEntries(Object.entries(links).filter(([label]) => !teams[space].some((t) => t.label === label)));
+    setSetting("tregTeamProjects", Object.keys(keep).length ? keep : null);
+    const { [space]: _gone, ...rest } = teams;
+    void _gone;
+    setSetting("tregTeams", rest);
+  }
   const weekly = getSetting<Record<string, unknown>>("weekly-ideas");
   if (weekly && projects.some((p) => p in weekly)) setSetting("weekly-ideas", Object.fromEntries(Object.entries(weekly).filter(([p]) => !projects.includes(p))));
   // Their sessions end at their next request.

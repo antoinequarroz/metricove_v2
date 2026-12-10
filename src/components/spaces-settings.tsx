@@ -17,6 +17,7 @@ type Space = {
   members: Member[];
   rules: Rules;
   deletionAsked?: string;
+  spend: { chf: number; budget?: number };
   projects: { id: string; name: string; hue: number }[];
   accounts: number;
   posts: number;
@@ -113,6 +114,7 @@ function SpaceRow({ space, spaces, onChanged }: { space: Space; spaces: Space[];
   const [renaming, setRenaming] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [purging, setPurging] = useState<string | null>(null);
+  const [budget, setBudget] = useState(space.spend.budget ? String(space.spend.budget) : "");
 
   const others = spaces.filter((x) => x.id !== space.id).flatMap((x) => x.projects.map((p) => ({ ...p, from: x })));
   const pick = others.find((p) => p.id === moving);
@@ -146,6 +148,8 @@ function SpaceRow({ space, spaces, onChanged }: { space: Space; spaces: Space[];
   const rename = () =>
     renaming !== null &&
     run("rename", async () => json(await send(`/api/settings/spaces/${space.id}`, "PATCH", { name: renaming })), "Renommé").then((ok) => ok && setRenaming(null));
+  const saveBudget = () =>
+    run("budget", async () => json(await send(`/api/settings/spaces/${space.id}`, "PATCH", { budget: budget.trim() || null })), budget.trim() ? "Budget enregistré" : "Budget retiré");
   const purge = () =>
     purging !== null &&
     run("purge", async () => {
@@ -282,6 +286,24 @@ function SpaceRow({ space, spaces, onChanged }: { space: Space; spaces: Space[];
               saveRules={async (r) => json(await send(`/api/settings/spaces/${space.id}`, "PATCH", r))}
               onChanged={onChanged}
             />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <p className="text-[12.5px] font-medium text-ink-2">Budget du mois</p>
+            <form
+              className="flex flex-wrap items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveBudget();
+              }}
+            >
+              <input inputMode="decimal" className={cn(inputClass, "w-28")} value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="Aucun" aria-label={`Budget du mois de ${space.name}, en francs`} />
+              <span className="text-[13px] text-ink-3">CHF · dépensé ce mois : {space.spend.chf.toFixed(2).replace(".", ",")} CHF</span>
+              <Button type="submit" size="sm" variant="ghost" disabled={busy === "budget" || budget.trim() === (space.spend.budget ? String(space.spend.budget) : "")}>
+                Enregistrer
+              </Button>
+            </form>
+            <p className="text-[12px] text-ink-3">Au-delà, ses nouvelles générations attendent le mois suivant ; ses publications continuent.</p>
           </div>
 
           {others.length > 0 && (
