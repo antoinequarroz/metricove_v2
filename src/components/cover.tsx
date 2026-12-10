@@ -7,6 +7,8 @@ import type { MontageJob } from "@/lib/montage";
 import { useStore } from "@/lib/store";
 import type { Media } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { JobLine } from "./job-progress";
+import type { WorkerStatus } from "./montage/use-montage";
 import { Button } from "./ui";
 
 async function call<T>(url: string, init?: RequestInit) {
@@ -23,6 +25,8 @@ async function call<T>(url: string, init?: RequestInit) {
 export function CoverControl({ media, accountIds, tone = "light" }: { media: Media; accountIds?: string[]; tone?: "light" | "dark" }) {
   const load = useStore((s) => s.load);
   const [busy, setBusy] = useState<string | null>(null);
+  /** The cover request while Claude makes it: its follow-up replaces the hint line. */
+  const [asking, setAsking] = useState<{ job: MontageJob; worker?: WorkerStatus } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const dark = tone === "dark";
   const ghost = dark ? "text-white/70 hover:bg-white/10 hover:text-white" : undefined;
@@ -45,7 +49,7 @@ export function CoverControl({ media, accountIds, tone = "light" }: { media: Med
     setBusy("Claude prépare…");
     let jobId: string | undefined;
     try {
-      const { worker } = await call<{ worker: { online: boolean } }>("/api/montage");
+      const { worker } = await call<{ worker: WorkerStatus }>("/api/montage");
       if (!worker.online) throw new Error("Ton Mac est éteint ou en veille : allume-le, puis réessaie.");
       const { job } = await call<{ job: MontageJob }>("/api/montage/jobs", {
         method: "POST",
@@ -53,11 +57,12 @@ export function CoverControl({ media, accountIds, tone = "light" }: { media: Med
         body: JSON.stringify({ kind: "cover", mediaId: media.id, accountIds }),
       });
       jobId = job.id;
+      setAsking({ job, worker });
       const until = Date.now() + 5 * 60_000;
       while (Date.now() < until) {
         await new Promise((r) => setTimeout(r, 2500));
         const { job: j } = await call<{ job: MontageJob }>(`/api/montage/jobs/${job.id}`);
-        if (j.step) setBusy(j.step);
+        setAsking({ job: j, worker });
         if (j.status === "failed") throw new Error(j.error ?? "Le Mac n'a pas pu faire la couverture");
         if (j.status === "done") {
           await load();
@@ -71,6 +76,7 @@ export function CoverControl({ media, accountIds, tone = "light" }: { media: Med
     } finally {
       if (jobId) fetch(`/api/montage/jobs/${jobId}`, { method: "DELETE" }).catch(() => {});
       setBusy(null);
+      setAsking(null);
     }
   };
 
@@ -106,9 +112,13 @@ export function CoverControl({ media, accountIds, tone = "light" }: { media: Med
       </div>
       <div className="min-w-0 flex-1">
         <p className={cn("text-[12.5px] font-medium", dark ? "text-white" : "text-ink")}>Couverture du feed</p>
-        <p className={cn("truncate text-[11.5px]", dark ? "text-white/55" : "text-ink-3")}>
-          {busy ?? (media.cover ? "Envoyée à Instagram avec la vidéo" : "Sans couverture, Instagram prend la 1re image")}
-        </p>
+        {asking ? (
+          <JobLine job={asking.job} worker={asking.worker} bar={false} tone={tone} />
+        ) : (
+          <p className={cn("truncate text-[11.5px]", dark ? "text-white/55" : "text-ink-3")}>
+            {busy ?? (media.cover ? "Envoyée à Instagram avec la vidéo" : "Sans couverture, Instagram prend la 1re image")}
+          </p>
+        )}
       </div>
       <input ref={input} type="file" accept="image/jpeg,image/png" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
       <Button size="sm" variant={media.cover ? "ghost" : "primary"} className={media.cover ? ghost : undefined} type="button" disabled={!!busy} onClick={generate} title="Claude fait la couverture dans le style du projet">

@@ -62,7 +62,7 @@ export function StartFromDocument({ project }: { project: Project }) {
   };
 
   if (!main) return null;
-  if (job && reading.running) return <JobProgress job={job} worker={reading.worker} onCancel={() => reading.dismiss(job.id)} />;
+  if (job && reading.running) return <JobProgress job={job} onCancel={() => reading.dismiss(job.id)} />;
   if (failed)
     return (
       <div className="flex items-start gap-2 rounded-xl border border-danger/25 bg-danger/[0.06] px-3.5 py-2.5 text-[12.5px]">

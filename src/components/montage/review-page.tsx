@@ -13,6 +13,7 @@ import { ReelReview } from "./reel-review";
 import { CaptionsEditor } from "./captions-editor";
 import { Segmented } from "./controls";
 import { TextGhost, TextPanel } from "./free-texts";
+import { JobProgress, useJobProgress } from "../job-progress";
 import { fmtSec, JobStatus, Progress, WorkerBanner } from "./parts";
 import { useAudioSettings } from "../resources/music-maker";
 import { ClaudeSelects } from "./audio-fields";
@@ -419,16 +420,9 @@ function Review({
         (beside ? (
           <StatusLine job={job} worker={worker} />
         ) : (
-          <div className="rounded-xl border border-line bg-surface px-4 py-2.5">
-            <div className="mb-1.5 flex items-center gap-2 text-[13px]">
-              <Loader2 className="size-4 animate-spin text-accent" />
-              <span className="font-medium">{job.status === "queued" ? "En attente du Mac" : (job.step ?? "Le Mac travaille…")}</span>
-              {job.progress !== undefined && <span className="tabular ml-auto font-mono text-[12px] text-ink-3">{Math.round(job.progress * 100)}%</span>}
-            </div>
-            <Progress value={job.progress} />
-          </div>
+          <JobProgress job={job} worker={worker} className="bg-surface" />
         ))}
-      {job.status === "queued" && !worker?.online && !beside && <WorkerBanner worker={worker} />}
+      {job.status === "queued" && !worker?.online && !beside && !(worker?.cloud?.online && job.cloudOk) && <WorkerBanner worker={worker} />}
       {job.status === "failed" && (
         <div className={cn("flex items-center gap-3 rounded-xl border border-danger/40 bg-danger/8 text-[13px]", beside ? "px-3 py-2" : "px-4 py-2.5")}>
           <span className="min-w-0 flex-1 text-pretty">
@@ -703,26 +697,19 @@ function Review({
   );
 }
 
-/** The progress of the montage on one line, with the Mac's absence when a request waits for it (a computer screen). */
+/** The progress of the montage on one line (a computer screen): which machine it waits for, its step, the bar and the time. */
 function StatusLine({ job, worker }: { job: MontageJob; worker: Parameters<typeof WorkerBanner>[0]["worker"] }) {
-  const away = job.status === "queued" && !worker?.online;
-  const seen = worker?.lastSeen && new Date(worker.lastSeen).toLocaleString("fr-CH", { dateStyle: "short", timeStyle: "short" });
+  const p = useJobProgress(job, { worker });
   return (
-    <div className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-[12.5px]">
-      <Loader2 className="size-3.5 shrink-0 animate-spin text-accent" />
-      <span className="min-w-0 truncate font-medium">{job.status === "queued" ? "En attente du Mac" : (job.step ?? "Le Mac travaille…")}</span>
-      {away && (
-        <span className="flex min-w-0 shrink-[3] items-center gap-1.5 text-ink-3" title={seen ? `Vu pour la dernière fois ${seen}. Les demandes attendent son retour.` : "Le programme de montage n'a pas encore été lancé sur le Mac. Les demandes attendent son retour."}>
-          <Laptop className="size-3.5 shrink-0 text-warn" />
-          <span className="truncate">
-            Ton Mac n&apos;est pas connecté{seen ? ` · vu ${seen}` : ""}
-          </span>
-        </span>
-      )}
-      <span className="ml-auto w-20 shrink-0">
-        <Progress value={job.progress} />
+    <div className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-[12.5px]" role="status">
+      {p.stuck ? <Laptop className="size-3.5 shrink-0 text-warn" /> : <Loader2 className="size-3.5 shrink-0 animate-spin text-accent motion-reduce:animate-none" />}
+      <span className="min-w-0 truncate font-medium" title={p.text} aria-live="polite">
+        {p.text}
       </span>
-      {job.progress !== undefined && <span className="tabular shrink-0 font-mono text-[12px] text-ink-3">{Math.round(job.progress * 100)}%</span>}
+      <span className="ml-auto w-20 shrink-0">
+        <Progress value={p.value} />
+      </span>
+      <span className="tabular shrink-0 text-[11.5px] text-ink-3">{p.time}</span>
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { uploadInChunks } from "@/lib/upload";
 import { cn } from "@/lib/utils";
 import { Segmented } from "../calendar";
 import { Button } from "../ui";
+import { JobLine } from "../job-progress";
 import { fmtSec, MediaHeader, StudioTabs } from "./parts";
 import { useVoiceFollow } from "./use-voice-follow";
 import { montageApi, useMontage } from "./use-montage";
@@ -516,7 +517,7 @@ export function StudioPage() {
                   ))}
                 </div>
               )}
-              {scriptJob && <p className="mb-2 text-[12px] text-ink-3">{data?.worker.online ? "Claude écrit ton texte sur ton Mac…" : "En attente de ton Mac pour écrire le texte…"}</p>}
+              {scriptJob && (pending ? <JobLine job={pending} worker={data?.worker} className="mb-2" /> : <p className="mb-2 text-[12px] text-ink-3">Envoi de la demande…</p>)}
               {/* Fills the card on a tall screen and keeps about three lines on a short one. On a phone it can be pulled taller. */}
               <textarea
                 value={script}

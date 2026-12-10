@@ -34,7 +34,8 @@ import {
 import { Segmented } from "../calendar";
 import { Button } from "../ui";
 import { Field, inputClass, LookControls, SlideCanvas, Toggle } from "./look-parts";
-import { MediaHeader, Progress, StudioTabs } from "./parts";
+import { JobLine, JobProgress } from "../job-progress";
+import { MediaHeader, StudioTabs } from "./parts";
 import { montageApi, useMontage } from "./use-montage";
 
 /** Oldest Mac program that knows how to write a whole post, and the one that animates a reel. */
@@ -661,13 +662,16 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
             >
               {/* The cards about the reels: on a computer at the top of the settings, where their height does not shrink the preview. */}
               {motion && reelId && (
-                <div className="rounded-xl border border-line bg-surface p-4 max-lg:order-first lg:mb-4" aria-live="polite">
-                  <p className="mb-2 flex items-center gap-2 text-[13px] font-medium">
-                    <Loader2 className="size-4 shrink-0 animate-spin text-accent" />
-                    <span className="min-w-0">{reel?.step ?? (data?.worker.online ? "Ton Mac prépare le reel…" : "En attente de ton Mac (éteint ou en veille)…")}</span>
-                  </p>
-                  <Progress value={reel?.status === "working" ? reel.progress : undefined} />
-                  <p className="mt-2 text-[12px] text-ink-3">{reviewOld ? "Compte une à deux minutes. Tu peux quitter la page : le reel arrivera dans la bibliothèque." : "Compte une à deux minutes. Dès qu'il est prêt, il s'ouvre dans l'écran de montage pour le retoucher. Tu peux aussi quitter la page."}</p>
+                <div className="rounded-xl border border-line bg-surface p-4 max-lg:order-first lg:mb-4">
+                  {reel ? (
+                    <JobProgress job={reel} worker={data?.worker} className="border-0 bg-transparent p-0" />
+                  ) : (
+                    <p className="flex items-center gap-2 text-[13px] font-medium" aria-live="polite">
+                      <Loader2 className="size-4 shrink-0 animate-spin text-accent" />
+                      Envoi de la demande…
+                    </p>
+                  )}
+                  <p className="mt-2 text-[12px] text-ink-3">{reviewOld ? "Tu peux quitter la page : le reel arrivera dans la bibliothèque." : "Dès qu'il est prêt, il s'ouvre dans l'écran de montage pour le retoucher. Tu peux aussi quitter la page."}</p>
                 </div>
               )}
               {editing.length > 0 && (
@@ -739,12 +743,15 @@ export function VisualsPage({ mode = "visuals" }: { mode?: "visuals" | "motion" 
                     </Button>
                   )}
                 </div>
-                {jobId && (
-                  <p className="mt-2 flex items-center gap-1.5 text-[12px] text-ink-3" aria-live="polite">
-                    <Loader2 className="size-3.5 animate-spin" />
-                    {pending?.step ?? (data?.worker.online ? "Claude écrit sur ton Mac…" : "En attente de ton Mac (éteint ou en veille)…")}
-                  </p>
-                )}
+                {jobId &&
+                  (pending ? (
+                    <JobLine job={pending} worker={data?.worker} className="mt-2" />
+                  ) : (
+                    <p className="mt-2 flex items-center gap-1.5 text-[12px] text-ink-3" aria-live="polite">
+                      <Loader2 className="size-3.5 animate-spin" />
+                      Envoi de la demande…
+                    </p>
+                  ))}
                 {!jobId && projectIdeas.length > 0 && (
                   <div className="mt-2">
                     <p className="mb-1 text-[11.5px] text-ink-3">Idées de {styledProject?.name ?? "ce projet"}</p>

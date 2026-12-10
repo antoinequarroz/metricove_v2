@@ -8,7 +8,8 @@ import { ASSET_WORKER, MAX_ASSET_COUNT, MAX_ASSET_PROMPT, type MontageJob } from
 import { cn } from "@/lib/utils";
 import { atLeast } from "../brand-reading";
 import { inputClass } from "../montage/look-parts";
-import { JobStatus, Progress } from "../montage/parts";
+import { JobLine } from "../job-progress";
+import { JobStatus } from "../montage/parts";
 import { montageApi, useMontage } from "../montage/use-montage";
 import { Button } from "../ui";
 
@@ -157,14 +158,7 @@ export function AssetMaker({ kind, styles, styleRef, onDone }: { kind: AssetKind
             ) : j.status === "done" ? (
               <p className="text-ink-3">{j.asset?.result?.length ?? 0} ajouté{(j.asset?.result?.length ?? 0) > 1 ? "s" : ""} dans {j.asset?.style ?? "la bibliothèque"}</p>
             ) : (
-              <>
-                <p className="truncate text-ink-3">{j.step ?? (j.status === "queued" ? "En attente du Mac" : "…")}</p>
-                {j.status === "working" && (
-                  <div className="mt-1.5">
-                    <Progress value={j.progress} />
-                  </div>
-                )}
-              </>
+              <JobLine job={j} className="mt-1" />
             )}
           </div>
           <Button size="sm" variant="ghost" onClick={() => dismiss(j)} title={j.status === "queued" || j.status === "working" ? "Annuler" : "Retirer de la liste"}>

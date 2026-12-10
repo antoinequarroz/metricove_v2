@@ -2,6 +2,7 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { BUILTIN_SFX, DEFAULT_AUDIO, DEFAULT_CAPTIONS, MAX_SFX, MAX_STAGES, STAGE_ANIMS, STAGE_KINDS, type Sfx, type Stage, JOB_PHASES, MAX_TEXTS, MUSIC_FADE, REEL_ACTORS, REEL_BRIDGES, REEL_BRIDGES_V1, REEL_CAMERAS, REEL_FPB_RANGE, REEL_LAYOUTS, REEL_LAYOUTS_V1, REEL_SCREENS, REEL_SHAPES, REEL_SOURCES, REEL_SURFACES, REEL_TARGETS, REEL_VIDEO, REEL_ZONES, VIDEO_BEAT_ID, VIDEO_BOARD, VIDEO_ENGINES, VIDEO_LIMITS, VIDEO_MOMENT_ID, VIDEO_WORKER, isVideoJob, type AudioSettings, type FreeText, type MusicCue, type Broll, type CaptionStyle, type Edl, type EdlWord, type JobAction, type JobPhase, type JobRun, type MontageFormat, type MontageJob, type MontageMark, type MontageVersion, type ReelBeat, type ReelBridge, type ReelCode, type ReelEngine, type ReelFx, type ReelLayout, type ReelMoment, type ReelPlan, type ReelScene, type ReelVideo, type Rush, type WorkerSpeed } from "@/lib/montage";
+import { usualKey, type UsualSeconds } from "@/lib/job-progress";
 import { atLeast } from "@/lib/worker-version";
 import type { Look } from "@/lib/profiles";
 import { DATA_DIR, db, listProjects, setSetting, spaceOfProject } from "./db";
@@ -582,6 +583,9 @@ export function handToMac(job: MontageJob, kind: WorkerKind, error: string): Mon
 
 /** The worker finished its part. */
 export function release(job: MontageJob, status: MontageJob["status"]) {
+  // A run that ends well says how long this kind of request takes (the video reels have their own estimate).
+  const started = job.run?.startedAt ? Date.parse(job.run.startedAt) : NaN;
+  if ((status === "done" || status === "review") && job.action && Number.isFinite(started) && !isVideoJob(job)) noteDuration(usualKey(job), (Date.now() - started) / 1000);
   job.action = null;
   job.status = status;
   job.step = undefined;
@@ -589,6 +593,39 @@ export function release(job: MontageJob, status: MontageJob["status"]) {
   job.run = undefined;
   job.cloudTries = undefined;
   return saveJob(job, null);
+}
+
+const USUAL_KEEP = 8;
+const USUAL_MIN = 3;
+
+function readDurations(): Record<string, number[]> {
+  const r = init().prepare("select value from kv where key = 'usual-seconds'").get() as { value: string } | undefined;
+  try {
+    const v = r ? JSON.parse(r.value) : {};
+    return v && typeof v === "object" ? (v as Record<string, number[]>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Keeps the last runs of each kind of request: 3 s to 1 h, anything else is a clock gone wrong. */
+function noteDuration(key: string, seconds: number) {
+  if (!(seconds >= 3 && seconds <= 3600)) return;
+  const all = readDurations();
+  all[key] = [...(Array.isArray(all[key]) ? all[key] : []), Math.round(seconds)].slice(-USUAL_KEEP);
+  init()
+    .prepare("insert into kv (key, value) values ('usual-seconds', ?) on conflict(key) do update set value = excluded.value")
+    .run(JSON.stringify(all));
+}
+
+/** What each kind of request usually takes here, shortest and longest of its last runs (3 at least). */
+export function usualSeconds(): UsualSeconds {
+  const out: UsualSeconds = {};
+  for (const [key, list] of Object.entries(readDurations())) {
+    const runs = (Array.isArray(list) ? list : []).filter((n) => typeof n === "number" && n > 0).sort((a, b) => a - b);
+    if (runs.length >= USUAL_MIN) out[key] = [runs[0], runs[runs.length - 1]];
+  }
+  return out;
 }
 
 const intIn = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi ? v : undefined);
@@ -680,10 +717,14 @@ export function saveBoard(job: MontageJob, image: unknown, frames: unknown): str
   return undefined;
 }
 
-/** For each job waiting for the Mac: how many jobs with an action were made before it (they go first). */
+/**
+ * For each job that waits: how many jobs with an action were made before it (they go first). A job the cloud takes
+ * (`cloudOk`, cloud there) only counts those the cloud takes too: the ones left to a Mac that is off are not in its way.
+ */
 export function withAhead<T extends MontageJob>(jobs: T[]): T[] {
-  const active = jobs.filter((j) => j.action).map((j) => j.createdAt);
-  return jobs.map((j) => (j.action && j.status === "queued" ? { ...j, ahead: active.filter((c) => c < j.createdAt).length } : j));
+  const cloud = cloudStatus().online;
+  const active = jobs.filter((j) => j.action);
+  return jobs.map((j) => (j.action && j.status === "queued" ? { ...j, ahead: active.filter((a) => a.createdAt < j.createdAt && (!(cloud && j.cloudOk) || a.cloudOk)).length } : j));
 }
 
 export const previewPath = (jobId: string, n: number) => path.join(dir("montage", path.basename(jobId)), `v${n}.mp4`);
@@ -1353,7 +1394,8 @@ export function pageReel(plan: ReelPlan): ReelPlan {
  * The Mac gets the whole job when it takes it (worker/claim).
  */
 export function pageJob(job: MontageJob): MontageJob {
-  if (job.kind !== "motion") return job;
+  // `cloudOk` on a request that waits or runs: the page says which machine takes it.
+  if (job.kind !== "motion") return job.action && cloudable(job) ? { ...job, cloudOk: true } : job;
   return {
     ...job,
     ...(isVideoJob(job) && cloudable(job) ? { cloudOk: true } : {}),

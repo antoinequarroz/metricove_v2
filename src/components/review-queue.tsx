@@ -18,6 +18,8 @@ import { useCosts } from "@/lib/use-costs";
 import { useProfiles } from "@/lib/use-profiles";
 import { cn, fmt } from "@/lib/utils";
 import { appFonts, type Deck, emptyDeck, loadFonts, newSlide, renderSlide } from "@/lib/visuals";
+import { JobLine } from "./job-progress";
+import { useMontage } from "./montage/use-montage";
 import { PostPreview } from "./previews";
 import { Avatar, AvatarStack, Button, Kbd, MediaThumb } from "./ui";
 
@@ -109,6 +111,13 @@ const REMAKE_NAME: Record<RemakeKind, string> = { carousel: "carrousel", photo: 
 /** The project the post belongs to, by the same rule as the server: the first one that holds all its accounts. */
 const projectOf = (p: Post, projects: Project[]) =>
   projects.find((x) => p.accountIds.every((id) => x.accountIds.includes(id))) ?? projects.find((x) => p.accountIds.some((id) => x.accountIds.includes(id)));
+
+/** Where the request of a « Refaire en… » stands: read from the montage program's list only while one is running. */
+function RemakeJob({ jobId }: { jobId: string }) {
+  const { data } = useMontage();
+  const job = data?.jobs.find((j) => j.id === jobId);
+  return job && job.action ? <JobLine job={job} worker={data?.worker} className="mt-2" /> : null;
+}
 
 /**
  * Claude wrote the slides of a « Refaire en carrousel / photo »: this page draws them in the project's look (the same
@@ -539,7 +548,8 @@ function ReviewDetail({
               )}
             >
               {remake.state === "failed" ? <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-danger" /> : <Loader2 className="mt-0.5 size-3.5 shrink-0 animate-spin text-review" />}
-              <p className="min-w-0">
+              <div className="min-w-0 flex-1">
+              <p>
                 {remake.state === "failed" ? (
                   <>
                     <span className="font-medium">Pas refait en {REMAKE_NAME[remake.kind]}</span>
@@ -553,6 +563,8 @@ function ReviewDetail({
                   </>
                 )}
               </p>
+              {remake.state !== "failed" && remake.state !== "render" && <RemakeJob jobId={remake.jobId} />}
+              </div>
             </div>
           )}
 
@@ -570,7 +582,7 @@ function ReviewDetail({
                       <p className={cn("flex flex-wrap items-center gap-x-2 text-[11.5px]", n.state === "failed" ? "text-danger" : n.state === "pending" ? "text-review" : "text-ink-3")}>
                         <span>
                           {fmt(n.at, "d MMM, HH:mm")} ·{" "}
-                          {n.state === "pending" ? "Claude corrige sur ton Mac…" : n.state === "done" ? "corrigé" : `pas corrigé${n.error ? ` : ${n.error}` : ""}`}
+                          {n.state === "pending" ? "Claude corrige…" : n.state === "done" ? "corrigé" : `pas corrigé${n.error ? ` : ${n.error}` : ""}`}
                         </span>
                         {n.state !== "pending" &&
                           (n.kept ? (
@@ -591,6 +603,7 @@ function ReviewDetail({
                             </button>
                           ))}
                       </p>
+                      {n.state === "pending" && n.jobId && <RemakeJob jobId={n.jobId} />}
                     </div>
                   </li>
                 ))}

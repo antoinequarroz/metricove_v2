@@ -14,6 +14,7 @@ import { useStore } from "@/lib/store";
 import type { Network, Project } from "@/lib/types";
 import { useProfiles } from "@/lib/use-profiles";
 import { cn } from "@/lib/utils";
+import { JobLine } from "./job-progress";
 import { atLeast, JobProgress, OldWorkerNote, SourcePicker, startReading, useProjectJob, workerTooOld } from "./brand-reading";
 import { Segmented } from "./calendar";
 import { inputClass } from "./montage/look-parts";
@@ -168,7 +169,7 @@ function StrategyCard({ project, strategy, source, ideas, tone, save }: { projec
         ) : undefined
       }
     >
-      {job && reading.running && <JobProgress job={job} worker={reading.worker} onCancel={() => reading.dismiss(job.id)} />}
+      {job && reading.running && <JobProgress job={job} onCancel={() => reading.dismiss(job.id)} />}
       {failed && (
         <div className="flex items-start gap-2 rounded-lg border border-danger/25 bg-danger/[0.06] px-3 py-2 text-[12.5px]">
           <p className="min-w-0 flex-1">Claude n&apos;a pas pu lire la stratégie{failed.error ? ` : ${failed.error}` : "."}</p>
@@ -361,7 +362,7 @@ function PlanCard({ project, hasStrategy, ideas, save }: { project: Project; has
         ) : undefined
       }
     >
-      {job && plan.running && <JobProgress job={job} worker={plan.worker} onCancel={() => plan.dismiss(job.id)} />}
+      {job && plan.running && <JobProgress job={job} onCancel={() => plan.dismiss(job.id)} />}
       {failed && (
         <div className="flex items-start gap-2 rounded-lg border border-danger/25 bg-danger/[0.06] px-3 py-2 text-[12.5px]">
           <p className="min-w-0 flex-1">Claude n&apos;a pas pu préparer le plan{failed.error ? ` : ${failed.error}` : "."}</p>
@@ -763,7 +764,7 @@ function MonthPlanCard({ project, hasStrategy }: { project: Project; hasStrategy
         ) : undefined
       }
     >
-      {current && running && <JobProgress job={current} worker={job.worker} onCancel={() => job.dismiss(current.id)} />}
+      {current && running && <JobProgress job={current} onCancel={() => job.dismiss(current.id)} />}
       {failed && (
         <div className="flex items-start gap-2 rounded-lg border border-danger/25 bg-danger/[0.06] px-3 py-2 text-[12.5px]">
           <p className="min-w-0 flex-1">Claude n&apos;a pas pu préparer le plan du mois{failed.error ? ` : ${failed.error}` : "."}</p>
@@ -995,8 +996,10 @@ function WeeklyIdeasBox({ projectId }: { projectId: string }) {
           Lancer aussi les carrousels, photos et reels dans leur format
         </label>
         <div className="flex flex-wrap items-center gap-2">
-          <p className="min-w-0 flex-1 text-[12px] text-ink-3">
-            {running ? (
+          <div className="min-w-0 flex-1 text-[12px] text-ink-3">
+            {running && run.job ? (
+              <JobLine job={run.job} />
+            ) : running ? (
               "Claude prépare les posts de la semaine…"
             ) : w.lastAt && w.lastCount ? (
               <>
@@ -1010,7 +1013,7 @@ function WeeklyIdeasBox({ projectId }: { projectId: string }) {
             ) : (
               "Pas encore lancé."
             )}
-          </p>
+          </div>
           <Button size="sm" onClick={() => void now()} disabled={busy || running}>
             <Sparkles className="size-3.5" />
             Remplir cette semaine maintenant

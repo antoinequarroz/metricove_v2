@@ -10,7 +10,8 @@ import type { Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { atLeast } from "../brand-reading";
 import { inputClass } from "../montage/look-parts";
-import { JobStatus, Progress } from "../montage/parts";
+import { JobLine } from "../job-progress";
+import { JobStatus } from "../montage/parts";
 import { montageApi, useMontage } from "../montage/use-montage";
 import { Button } from "../ui";
 
@@ -146,12 +147,7 @@ export function StyleCopier({ project, list, onDone }: { project: Project; list:
                   </button>
                 )}
               </div>
-              {(j.status === "working" || j.status === "queued") && (
-                <>
-                  <Progress value={j.progress} />
-                  <span className="text-ink-3">{j.step ?? "En attente du Mac…"}</span>
-                </>
-              )}
+              {(j.status === "working" || j.status === "queued") && <JobLine job={j} />}
               {j.status === "failed" && j.error && <span className="text-pretty text-warn">{j.error}</span>}
               {j.status === "done" && j.styleTask?.result?.summary && (
                 <span className="text-pretty text-ink-2">

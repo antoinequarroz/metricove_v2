@@ -181,7 +181,7 @@ export function useRunInfo(job: MontageJob, now: number) {
     value: phased || job.progress !== undefined ? value : undefined,
     pct: Math.floor(value * 100),
     eta: phased && Number.isFinite(left) ? etaText(left) : "",
-    title: line?.title ?? (job.step || "Le Mac travaille…"),
+    title: line?.title ?? (job.step || "Le rendu est en cours…"),
     since: Number.isFinite(started) ? durationText((now - started) / 1000) : "",
   };
 }
@@ -193,11 +193,11 @@ export function useRunInfo(job: MontageJob, now: number) {
 export function announceText(view: ReelView) {
   switch (view.kind) {
     case "queued":
-      return "En attente du Mac";
+      return "En attente du rendu";
     case "running": {
       if (view.silent) return "Ton Mac ne répond plus (veille ?)";
       const run = view.job.run;
-      return PHASE_LINES.find((l) => run?.phase && l.phases.includes(run.phase))?.title ?? "Le Mac travaille sur ta vidéo";
+      return PHASE_LINES.find((l) => run?.phase && l.phases.includes(run.phase))?.title ?? "Ta vidéo est en cours de rendu";
     }
     case "ready":
       return view.failed ? FAILED_TITLE[view.ask ?? "unknown"] : "Ta vidéo est prête";
@@ -318,7 +318,7 @@ export function CompactRun({ job, now, onStop, busy }: { job: MontageJob; now: n
       <Loader2 className={cn("size-3.5 shrink-0 text-accent", SPIN)} />
       <div className="min-w-0">
         {/* Read out when the phase changes, not the percent beside it (which moves every few seconds). */}
-        <p className="truncate text-[12.5px] font-medium" aria-live="polite">{job.status === "queued" ? "En attente du Mac" : info.title}</p>
+        <p className="truncate text-[12.5px] font-medium" aria-live="polite">{job.status === "queued" ? "En attente" : info.title}</p>
         <div className="mt-1 w-40">
           <Progress value={job.status === "queued" ? undefined : info.value} />
         </div>
