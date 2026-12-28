@@ -126,6 +126,8 @@ export type TargetResult = {
   externalId?: string;
   /** Published, but something went wrong on the side (e.g. the thumbnail was refused). */
   note?: string;
+  /** Sent ahead: the network holds it, private, and makes it public by itself at this hour (YouTube). */
+  goesLiveAt?: string;
   at: string;
 };
 
