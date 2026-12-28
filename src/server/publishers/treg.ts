@@ -355,7 +355,7 @@ const readers: Record<Network, () => Promise<Account | undefined>> = {
 
 /* ---------- Publishing, one function per network ---------- */
 
-type Ctx = { post: Post; account: Account; media?: MediaFile; /** Every media of a carousel, in order. */ items?: MediaFile[] };
+type Ctx = { post: Post; account: Account; media?: MediaFile; /** Every media of a carousel, in order. */ items?: MediaFile[]; /** YouTube: private until this hour. */ goLiveAt?: string };
 type Out = { externalId?: string; note?: string };
 
 /** LinkedIn's "little text" format needs these characters escaped. */
@@ -385,6 +385,25 @@ async function withThumbnail(out: Out, network: string, set: () => Promise<void>
     console.warn(`[treg] ${network} thumbnail: ${reason}`);
     return { ...out, note: `Publié sans la miniature : ${reason}` };
   }
+}
+
+/** Title, description and category of a YouTube video. */
+function youtubeSnippet(post: Post, short: boolean) {
+  const title = (post.youtube?.title || post.caption.split("\n")[0] || "Vidéo").slice(0, 100);
+  const description = short && !/#shorts/i.test(post.caption) ? `${post.caption}\n\n#Shorts` : post.caption;
+  return { title, description: description.slice(0, 5000), categoryId: "22" };
+}
+
+/** Changes a video that waits on YouTube (videos.update), sent through treg by the API's address like the thumbnail. */
+async function youtubeUpdate(post: Post, videoId: string, live: string) {
+  const status = live === "public" || live === "private" ? { privacyStatus: live } : { privacyStatus: "private", publishAt: live };
+  const res = await fetch(`${base()}/call/https://youtube.googleapis.com/youtube/v3/videos?part=snippet,status`, {
+    method: "PUT",
+    headers: { "X-Treg-Token": token(), "Content-Type": "application/json" },
+    body: JSON.stringify({ id: videoId, snippet: youtubeSnippet(post, post.youtube?.format === "short"), status: { ...status, selfDeclaredMadeForKids: false } }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!res.ok) throw new Error(`YouTube ${res.status} : ${(await res.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 300)}`);
 }
 
 const YOUTUBE_THUMB_MAX = 2 * 1024 * 1024;
@@ -745,18 +764,16 @@ const publishers: Record<Network, (c: Ctx) => Promise<Out>> = {
     return { externalId: headers.get("x-restli-id") ?? undefined };
   },
 
-  async youtube({ post, media }) {
+  async youtube({ post, media, goLiveAt }) {
     if (!media?.path) throw new Error("YouTube exige une vidéo");
     // A post made before the YouTube channel was added has no YouTube options: the video decides.
     const short = post.youtube ? post.youtube.format === "short" : isYoutubeShort({ kind: media.kind, aspect: media.aspect ?? "16:9", duration: media.duration ?? 0 });
-    const title = (post.youtube?.title || post.caption.split("\n")[0] || "Vidéo").slice(0, 100);
-    const description = short && !/#shorts/i.test(post.caption) ? `${post.caption}\n\n#Shorts` : post.caption;
     const { headers } = await call("youtube.youtube.video.upload", {
       method: "POST",
       query: { part: "snippet,status", uploadType: "resumable" },
       body: {
-        snippet: { title, description: description.slice(0, 5000), categoryId: "22" },
-        status: { privacyStatus: post.youtube?.privacy ?? "public", selfDeclaredMadeForKids: false },
+        snippet: youtubeSnippet(post, short),
+        status: { ...(goLiveAt ? { privacyStatus: "private", publishAt: goLiveAt } : { privacyStatus: post.youtube?.privacy ?? "public" }), selfDeclaredMadeForKids: false },
       },
     });
     const session = headers.get("location");
@@ -810,8 +827,17 @@ export const tregPublisher: Publisher = {
     return fetchTregStats(accounts, opts);
   },
 
-  publish(post, accounts, media, items) {
-    return inTurn(() => publishAll(this, post, accounts, media, items));
+  publish(post, accounts, media, items, opts) {
+    return inTurn(() => publishAll(this, post, accounts, media, items, opts?.goLiveAt));
+  },
+
+  setAhead(post, account, videoId, live) {
+    return inTurn(async () => {
+      const label = account.providerKind?.startsWith("treg:") ? account.providerKind.slice(5) : "";
+      if (!tregTokens().has(label)) throw new Error("compte non relié à treg");
+      team = label;
+      await youtubeUpdate(post, videoId, live);
+    });
   },
 };
 
@@ -975,7 +1001,7 @@ async function tiktokInbox(bytes: Uint8Array) {
   return { externalId: `inbox:${init.data!.publish_id}` };
 }
 
-async function publishAll(self: Publisher, post: Post, accounts: Account[], media?: MediaFile, items?: MediaFile[]) {
+async function publishAll(self: Publisher, post: Post, accounts: Account[], media?: MediaFile, items?: MediaFile[], goLiveAt?: string) {
   {
     const at = () => new Date().toISOString();
     const results: Record<string, TargetResult> = {};
@@ -987,8 +1013,8 @@ async function publishAll(self: Publisher, post: Post, accounts: Account[], medi
       } else {
         team = a.providerKind.slice(5);
         try {
-          const out = await publishers[a.network]({ post, account: a, media, items });
-          results[a.id] = { status: "published", externalId: out.externalId, note: out.note, at: at() };
+          const out = await publishers[a.network]({ post, account: a, media, items, goLiveAt });
+          results[a.id] = { status: "published", externalId: out.externalId, note: out.note, ...(goLiveAt ? { goesLiveAt: goLiveAt } : {}), at: at() };
         } catch (e) {
           results[a.id] = { status: "failed", error: (e as Error).message, at: at() };
         }

@@ -17,5 +17,10 @@ export interface Publisher {
    * Publishes one post on each of its accounts. Never throws: errors go in the results.
    * `items` holds every media of a carousel, in order (the first is also `media`).
    */
-  publish(post: Post, accounts: Account[], media?: MediaFile, items?: MediaFile[]): Promise<Record<string, TargetResult>>;
+  publish(post: Post, accounts: Account[], media?: MediaFile, items?: MediaFile[], opts?: { /** YouTube only: private until this hour. */ goLiveAt?: string }): Promise<Record<string, TargetResult>>;
+  /**
+   * Changes a video sent ahead to YouTube: its text and the hour it becomes public (ISO date), public at once, or back
+   * to private with no hour. Throws when YouTube refuses. Absent: this publisher sends nothing ahead.
+   */
+  setAhead?(post: Post, account: Account, videoId: string, live: string): Promise<void>;
 }

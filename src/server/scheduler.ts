@@ -13,6 +13,7 @@ import { nextRetry } from "@/lib/delivery";
 import { alertFailure, budgetAlerts, clientDigests, watchWorker, morningDigest } from "./alerts";
 import { MAIN_SPACE, runInSpace } from "./space";
 import { weeklyReport } from "./weekly-report";
+import { sendAhead } from "./youtube-ahead";
 import { weeklyIdeas } from "./weekly-ideas";
 
 const g = globalThis as unknown as { __metricoveTimer?: NodeJS.Timeout; __metricoveBusy?: boolean; __metricoveAgain?: boolean };
@@ -32,6 +33,7 @@ export async function tick() {
       g.__metricoveAgain = false;
       for (const post of claimDuePosts()) await publishOne(post);
     } while (g.__metricoveAgain);
+    await sendAhead(fileOf);
     refreshStatsIfStale();
     // Mails: the Mac gone for too long while work waits, the summary of the morning, the report of the week (Monday).
     await watchWorker();
@@ -51,24 +53,25 @@ export async function tick() {
   }
 }
 
+const fileOf = (id: string): MediaFile | undefined => {
+  const row = getMediaRow(id);
+  return row
+    ? {
+        id: row.id,
+        title: row.file ?? row.title,
+        kind: row.kind === "image" ? "image" : "video",
+        duration: row.duration,
+        aspect: row.aspect,
+        path: mediaRef(row.file),
+        mime: mimeOfFile(row.file) ?? "video/mp4",
+        cover: mediaRef(row.cover),
+      }
+    : undefined;
+};
+
 async function publishOne(post: Post) {
   const publisher = getPublisher();
   const accounts = listAccounts().filter((a) => post.accountIds.includes(a.id));
-  const fileOf = (id: string): MediaFile | undefined => {
-    const row = getMediaRow(id);
-    return row
-      ? {
-          id: row.id,
-          title: row.file ?? row.title,
-          kind: row.kind === "image" ? "image" : "video",
-          duration: row.duration,
-          aspect: row.aspect,
-          path: mediaRef(row.file),
-          mime: mimeOfFile(row.file) ?? "video/mp4",
-          cover: mediaRef(row.cover),
-        }
-      : undefined;
-  };
   const media = post.mediaId ? fileOf(post.mediaId) : undefined;
   // A carousel: every media in order. A missing one stops the publication rather than posting fewer.
   const items = post.mediaIds && post.mediaIds.length > 1 ? post.mediaIds.map(fileOf) : undefined;

@@ -31,6 +31,7 @@ const when = (iso: string) =>
 function resultEvent(accountId: string, r: TargetResult): PostEvent {
   if (r.status === "failed") return { at: r.at, kind: "failed", accountId, text: `Échec · ${readableError(r.error)}`, detail: r.error };
   if (r.externalId?.startsWith("inbox:")) return { at: r.at, kind: "published", accountId, text: "Envoyé dans l'app TikTok, à finaliser", detail: r.externalId };
+  if (r.goesLiveAt) return { at: r.at, kind: "published", accountId, text: `Envoyé à YouTube en avance, public ${when(r.goesLiveAt)}${r.note ? ` · ${r.note}` : ""}`, detail: r.externalId };
   return { at: r.at, kind: "published", accountId, text: r.note ? `Publié · ${r.note}` : "Publié", detail: r.externalId };
 }
 

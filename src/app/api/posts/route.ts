@@ -4,6 +4,7 @@ import { CAROUSEL_MAX, postProblems } from "@/lib/formats";
 import { getMedia, getPost, listAccounts, savePost } from "@/server/db";
 import { tick } from "@/server/scheduler";
 import { currentRole, currentSpace, MAIN_SPACE } from "@/server/space";
+import { followAhead } from "@/server/youtube-ahead";
 import { spaceRules } from "@/server/space-team";
 import type { Network, Post, PostFormat } from "@/lib/types";
 
@@ -90,6 +91,14 @@ export async function POST(req: Request) {
         }
       : undefined,
   };
+  if (existing) {
+    try {
+      post.results = await followAhead(existing, post);
+    } catch (e) {
+      return NextResponse.json({ error: (e as Error).message }, { status: 502 });
+    }
+    if (!Object.keys(post.results ?? {}).length) post.results = undefined;
+  }
   savePost(post);
   // Publish right away if the date is already past.
   if (status === "scheduled" && when <= new Date()) void tick();
